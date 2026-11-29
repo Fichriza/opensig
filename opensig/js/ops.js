@@ -175,6 +175,14 @@
         return like(d, Float64Array.from(d.y.subarray(i0, i1)), { x0: d.x0 + i0 * d.dx });
       }
     },
+    integrate: { // acceleration → velocity (mm/s) or displacement (mm); see DSP.integrate
+      label: p => `${p.to === 'vel' ? 'Velocity' : 'Displacement'} (integrated, high-pass ${p.fLow} Hz${p.fHigh > 0 ? `, low-pass ${p.fHigh} Hz` : ''})`, kind: '1d', input: 'full',
+      compute(win, [d], p) {
+        needUniform(d);
+        const r = DSP.toMotion(d.y, fsOf(d), d.yUnit, p);
+        return like(d, r.y, { yUnit: r.unit, note: r.assumed ? `no unit of motion on the input: taken as m/s²` : '' });
+      }
+    },
     calc: {
       label: p => '= ' + p.expr, kind: '1d', input: 'full', multi: true,
       compute(win, parents, p, ctx) {

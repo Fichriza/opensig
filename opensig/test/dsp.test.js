@@ -495,3 +495,39 @@ test('time FFT: zero padding refines the lines, averaging smooths over time', ()
   const spread = sg => { const k = Math.round(300 / sg.df), v = sg.rows.map(r => r.v[k]), m = v.reduce((s, y) => s + y, 0) / v.length; return Math.sqrt(v.reduce((s, y) => s + (y - m) ** 2, 0) / v.length); };
   assert.ok(spread(c) < 0.6 * spread(a), `averaged rows scatter less over time: ${spread(c)} vs ${spread(a)}`);
 });
+
+test('integration: acceleration → displacement and velocity in mm, against the exact result', () => {
+  const fs = 200, n = 40 * fs, t = i => i / fs, w1 = 2 * Math.PI * 3.2, w2 = 2 * Math.PI * 12.1;
+  // 2 mm at 3.2 Hz + 0.3 mm at 12.1 Hz, plus an offset and a slow trend in the acceleration that must not become drift
+  const D1 = 2e-3, D2 = 0.3e-3, acc = Float64Array.from({ length: n }, (_, i) => -w1 * w1 * D1 * Math.sin(w1 * t(i)) - w2 * w2 * D2 * Math.cos(w2 * t(i)) + 0.08 + 0.002 * t(i));
+  const d = DSP.toMotion(acc, fs, 'm/s²', { fLow: 0.5 }), v = DSP.toMotion(acc, fs, 'm/s^2', { to: 'vel', fLow: 0.5 });
+  assert.equal(d.unit, 'mm'); assert.equal(v.unit, 'mm/s'); assert.equal(d.assumed, false);
+  let ed = 0, ev = 0;
+  for (let i = 4 * fs; i < n - 4 * fs; i++) { // away from the tapered ends
+    ed = Math.max(ed, Math.abs(d.y[i] - 1000 * (D1 * Math.sin(w1 * t(i)) + D2 * Math.cos(w2 * t(i)))));
+    ev = Math.max(ev, Math.abs(v.y[i] - 1000 * (w1 * D1 * Math.cos(w1 * t(i)) - w2 * D2 * Math.sin(w2 * t(i)))));
+  }
+  assert.ok(ed < 0.01, 'displacement within 0.01 mm of 2.3 mm: ' + ed);
+  assert.ok(ev < 0.3, 'velocity within 0.3 mm/s of 63 mm/s: ' + ev);
+});
+
+test('integration: units, the high-pass and what cannot be integrated', () => {
+  const fs = 100, n = 6000, f = 4, w = 2 * Math.PI * f, amp = y => { let m = 0; for (let i = 1000; i < n - 1000; i++) m = Math.max(m, Math.abs(y[i])); return m; };
+  const a = Float64Array.from({ length: n }, (_, i) => Math.sin(w * i / fs)); // amplitude 1 in the given unit
+  near(amp(DSP.toMotion(a, fs, 'm/s²', { fLow: 0.5 }).y), 1000 / (w * w), 0.01, 'm/s²');
+  near(amp(DSP.toMotion(a, fs, 'g', { fLow: 0.5 }).y), 9806.65 / (w * w), 0.1, 'g');
+  near(amp(DSP.toMotion(a, fs, 'Gal', { fLow: 0.5 }).y), 10 / (w * w), 1e-3, 'Gal = cm/s²');
+  near(amp(DSP.toMotion(a, fs, '', { fLow: 0.5, unit: 'mm/s²' }).y), 1 / (w * w), 1e-4, 'the unit chosen over the window\'s');
+  near(amp(DSP.toMotion(a, fs, 'mm/s', { fLow: 0.5 }).y), 1 / w, 1e-3, 'velocity → displacement');
+  const none = DSP.toMotion(a, fs, 'V', { fLow: 0.5 });
+  assert.equal(none.assumed, true); near(amp(none.y), 1000 / (w * w), 0.01, 'no unit of motion: taken as m/s²');
+  near(amp(DSP.integrate(a, fs, { order: 2, fLow: f })) * w * w, Math.SQRT1_2, 0.01, 'Butterworth high-pass: −3 dB at its frequency');
+  near(amp(DSP.integrate(a, fs, { order: 2, fLow: 0.5, fHigh: f })) * w * w, Math.SQRT1_2, 0.01, 'low-pass: −3 dB at its frequency');
+  // a slow movement below the high-pass (0.05 Hz, 1 m/s²) is removed, not turned into metres of drift
+  const slow = Float64Array.from({ length: n }, (_, i) => Math.sin(2 * Math.PI * 0.05 * i / fs));
+  assert.ok(amp(DSP.toMotion(slow, fs, 'm/s²', { fLow: 0.5 }).y) < 2, 'below the high-pass: about 1 mm left, (0.05 / 0.5)⁴ of the 10 m motion');
+  assert.throws(() => DSP.toMotion(a, fs, 'mm', {}), /displacement already/);
+  assert.throws(() => DSP.toMotion(a, fs, 'm/s', { to: 'vel' }), /velocity already/);
+  assert.throws(() => DSP.toMotion(a, fs, 'm/s²', { unit: 'furlong' }), /Unknown unit/);
+  assert.throws(() => DSP.integrate(a, fs, { fLow: 60 }), /below half the sample rate/);
+});

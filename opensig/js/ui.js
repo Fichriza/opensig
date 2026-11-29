@@ -405,6 +405,32 @@
     else APP.derive(src, 'iirfilter', v);
   }
 
+  // Signal tools ▸ Integrate…: acceleration → velocity or displacement (DSP.integrate); existing: change its settings
+  const MOTION_UNIT_OPTIONS = [['m/s²', 'm/s²'], ['g', 'g (9.81 m/s²)'], ['mg', 'mg'], ['mm/s²', 'mm/s²'], ['cm/s²', 'cm/s² (Gal)'], ['m/s', 'm/s (a velocity)'], ['mm/s', 'mm/s (a velocity)']];
+  async function integrateDialog(existing) {
+    const src = existing ? S.wins.get(existing.parents[0]) : need('uniform'); if (!src) throw new Error('This window is unlinked');
+    const fs = 1 / src.data.dx, p = existing ? existing.op.params : { to: 'disp', unit: 'auto', fLow: 0.5, fHigh: 0 }, found = DSP.motionUnit(src.data.yUnit);
+    const v = await dialog({ title: existing ? 'Integration – ' + existing.label : 'Integrate: acceleration → velocity, displacement',
+      intro: `Integrates ${src.label} in the frequency domain. A high-pass removes what integration would turn into drift (offsets, low-frequency noise); ` +
+        'motion below it is lost, so a slow (quasi-static) deflection does not appear in the result.',
+      fields: [
+        { key: 'to', label: 'Result', type: 'select', options: [['disp', 'Displacement (mm)'], ['vel', 'Velocity (mm/s)']], value: p.to },
+        { key: 'unit', label: 'Unit of the signal', type: 'select', value: p.unit || 'auto',
+          options: [['auto', found ? `From the window: ${found.unit}` : `From the window (${src.data.yUnit ? src.data.yUnit + ' is not a unit of motion' : 'none'}): taken as m/s²`], ...MOTION_UNIT_OPTIONS] },
+        { key: 'fLow', label: 'High-pass frequency (Hz)', type: 'number', value: p.fLow, min: 0.001, hint: 'below the lowest frequency of interest – about a third of the first natural frequency' },
+        { key: 'fHigh', label: 'Low-pass frequency (Hz, 0 = none)', type: 'number', value: p.fHigh || 0, min: 0 }],
+      validate: x => {
+        if (!(x.fLow > 0 && x.fLow < fs / 2)) return `The high-pass frequency must be between 0 and ${PLOT.fmt(fs / 2, fs)} Hz`;
+        if (x.fHigh && !(x.fHigh > x.fLow)) return 'The low-pass frequency must be above the high-pass frequency';
+        const u = x.unit === 'auto' ? found : DSP.motionUnit(x.unit);
+        return u && u.kind === 'disp' ? 'The signal is a displacement already' : u && u.kind === 'vel' && x.to === 'vel' ? 'The signal is a velocity already: choose Displacement' : null;
+      }, ok: existing ? 'Apply' : 'Integrate' });
+    if (!v) return;
+    const params = { to: v.to, unit: v.unit, fLow: +v.fLow, fHigh: +v.fHigh || 0 };
+    if (existing) { const named = existing.title !== existing.opLabel; existing.op.params = params; if (!named) existing.title = existing.opLabel; existing.updateTitle(); return APP.queueCompute(existing); }
+    return APP.derive(src, 'integrate', params);
+  }
+
   // Peak detection is a property of the signal window: markers on the peaks of the visible part,
   // read by the Peak count and Average peak distance instruments. The threshold method has defaults of 75 % /
   // 25 % of the signal's range; the others are in DSP.detectPeaks.
@@ -608,6 +634,7 @@
         return APP.queueCompute(w);
       }
       if (t === 'fftfilter') return fftFilterDialog(w);
+      if (t === 'integrate') return integrateDialog(w);
       if (t === 'iirfilter') return iirFilterDialog(w);
       if (t === 'spectrogram') {
         const p = w.op.params;
@@ -913,6 +940,7 @@
         ...FFT_VARIANTS.map(([n, p]) => ({ label: n, run: () => fftVariant(n, p), en: hasUniform }))] },
       { label: 'FFT filter…', key: 'Ctrl+Y', run: () => fftFilterDialog(), en: hasUniform },
       { label: 'IIR filter…', run: () => iirFilterDialog(), en: hasUniform },
+      { label: 'Integrate (acceleration → velocity, displacement)…', run: () => integrateDialog(), en: hasUniform },
       toolItem('Autocorrelation', 'autocorr', null, null, hasUniform),
       toolItem('Resample…', 'resample', w => [{ type: 'info', label: 'Current sampling rate: ' + PLOT.fmt(1 / w.data.dx, 1 / w.data.dx) + ' Hz' }, { key: 'fs', label: 'New sampling rate (Hz)', type: 'number', value: Math.round(0.5 / w.data.dx), min: 0 }], v => ({ fs: v.fs }), hasUniform),
       toolItem('Moving average smoothing…', 'movavg', [{ key: 'len', label: 'Sequence length (samples)', type: 'number', value: 15, min: 1, step: 1, hint: 'longer = smoother' }, { key: 'weighting', label: 'Weighting function', type: 'select', options: ['Rectangle', 'Hann', 'Hamming', 'Triangle', 'Gaussian', 'Blackman'], value: 'Rectangle' }], v => ({ len: Math.round(v.len), weighting: v.weighting })),
@@ -1296,7 +1324,7 @@
 
   /* ---------- Boot ---------- */
   const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, confirmBox, toast, windowMenu, popupMenu, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
-    h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
+    h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, integrateDialog, MOTION_UNIT_OPTIONS, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
   root.UI = UI;
 
   function boot() {

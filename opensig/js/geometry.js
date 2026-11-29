@@ -2,7 +2,8 @@
    lines and surfaces – with measured channels assigned to node directions (degrees of freedom, DOFs), animated with the
    measured motion: in time (slow motion), as the operating deflection shape (ODS) at a frequency relative to a
    reference channel, or as the mode shape at a peak of the singular values of the cross-spectral matrix (Frequency
-   Domain Decomposition, FDD).
+   Domain Decomposition, FDD) – or as the deflection: the measured acceleration integrated twice to displacement (mm),
+   played in time on the model, with the largest deflection of every channel in the Deflection tab.
    The 3D view: drag rotates, Shift / middle drag pans, the wheel zooms, a double-click fits; the tools add points on a
    working plane, move points, draw lines and draw surfaces (click 3 or 4 nodes). Seven standard views, a colour legend,
    step back / forward, a static 0° / 180° display, a frequency sweep and recording the animation as a video.
@@ -12,10 +13,11 @@
    Math and file formats: geomath.js. */
 (function (root) {
   'use strict';
-  const { APP, UI, OPS } = root, GM = root.GEOMATH;
+  const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH;
   const S = APP.S, { h, toast, dialog, download } = UI;
   const views = new WeakMap();
-  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)']];
+  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['defl', 'Deflection (from acceleration)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)']];
+  const inTime = m => m === 'time' || m === 'defl'; // played sample by sample
   const RATES = [[0.001, '1/1000 real time'], [0.01, '1/100 real time'], [0.1, '1/10 real time'], [1, 'real time']];
   const TOOLS = [['select', 'Select / rotate'], ['add', 'Add points'], ['move', 'Move points'], ['lines', 'Draw lines'], ['surfaces', 'Draw surfaces']];
   const VIEWS = [['Iso', -35, 25], ['Top', 0, 90], ['Bottom', 0, -90], ['Front', 0, 0], ['Back', 180, 0], ['Left', 90, 0], ['Right', -90, 0]];
@@ -27,7 +29,8 @@
     show: { labels: true, undeformed: true, surfaces: true, arrows: true, interp: false, legend: true },
     edit: { snap: 0, side: 420 },
     fdd: { nseg: 8 }, view: { yaw: -35, pitch: 25, zoom: 1, panX: 0, panY: 0 },
-    efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null
+    efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null,
+    defl: { unit: 'auto', fLow: 0.5, fHigh: 0 } // deflection: the channels' unit, high-pass and low-pass of the integration
   });
   const P = w => w.op.params;
   const fmt = v => isFinite(v) ? String(+(+v).toPrecision(6)) : '';
@@ -41,7 +44,7 @@
     compute(w, inputs) {
       const v = viewOf(w), p = P(w), byId = new Map(w.parents.map((id, i) => [id, inputs[i]]));
       v.chan = p.dofs.map(d => { const x = byId.get(d.win); return x && x.y ? x : null; });
-      v.S = null; v.sv = null; v.G = null; v.merge = null; v.issue = null; v.shape = null; v.shapeKey = null;
+      v.S = null; v.sv = null; v.G = null; v.merge = null; v.issue = null; v.shape = null; v.shapeKey = null; v.dfl = null;
       const ok = v.chan.filter(Boolean);
       // setups: the channels of one setup were recorded together; a roving test has several (combined in the shapes)
       v.setups = [...new Set(p.dofs.map((d, k) => v.chan[k] ? setupOf(d) : null).filter(s => s != null))].sort((a, b) => a - b);
@@ -51,9 +54,10 @@
       v.maxAbs = 0; for (const x of tch) for (let i = 0; i < v.len; i++) v.maxAbs = Math.max(v.maxAbs, Math.abs(x.y[i]));
       v.fs = ok.length && !ok[0].x ? 1 / ok[0].dx : 0;
       if (ok.some(x => x.x || Math.abs(1 / x.dx - v.fs) > v.fs * 1e-6)) v.issue = 'The channels need one common, uniform sample rate';
+      if (v.seek != null) { v.idx = v.seek; v.seek = null; } // Largest deflection, in another setup
       v.idx = Math.min(v.idx || 0, Math.max(0, v.len - 1));
       queueMicrotask(() => { // the channel-dependent tabs follow the data, but never while a cell is being edited
-        if ((v.tab === 'fdd' || v.tab === 'dofs' || v.tab === 'modes') && !v.pane.contains(document.activeElement)) refreshSide(w, v);
+        if ((v.tab === 'fdd' || v.tab === 'dofs' || v.tab === 'modes' || v.tab === 'defl') && !v.pane.contains(document.activeElement)) refreshSide(w, v);
         if (v.running && !v.issue) { spectra(w, v); v.modes = v.sv ? GM.peaks(v.sv[0], 10, 3).map(b => b * v.df) : []; buildBar(w, v); }
         if (v.autoPeak && v.chan.some(Boolean)) { // the example opens at the first mode
           v.autoPeak = false; spectra(w, v);
@@ -129,6 +133,10 @@
       if (!v.len || !(v.maxAbs > 0)) return null;
       const i = Math.floor(v.idx) % v.len;
       val = v.chan.map((x, k) => x && setupOf(p.dofs[k]) === v.timeSetup ? x.y[i] / v.maxAbs : 0);
+    } else if (a.mode === 'defl') { // in mm, relative to the largest deflection of the setup: the drawing keeps that scale
+      const D = deflection(w, v); if (!v.len || !D || !(D.max > 0)) return null;
+      const i = Math.floor(v.idx) % v.len;
+      val = D.ch.map((c, k) => c && c.y && setupOf(p.dofs[k]) === v.timeSetup ? c.y[i] / D.max : 0);
     } else {
       const sh = shapeFor(w, v); if (!sh) return null;
       const th = theta ?? (v.theta || 0), c = Math.cos(th), s = Math.sin(th);
@@ -137,7 +145,7 @@
     const disp = new Map(), meas = new Map(), byId = new Map(p.nodes.map(n => [n.id, n])), cyl = cylOf(p), seen = new Set();
     p.dofs.forEach((d, k) => {
       const n = byId.get(d.node); if (!n || !v.chan[k]) return;
-      if (a.mode === 'time' && setupOf(d) !== v.timeSetup) return;
+      if (inTime(a.mode) && setupOf(d) !== v.timeSetup) return;
       if (seen.has(d.node + '|' + d.dir)) return; // measured in several setups: once
       seen.add(d.node + '|' + d.dir);
       const e = GM.dirVector(d.dir, n, cyl), u = disp.get(d.node) || [0, 0, 0], m = meas.get(d.node) || [false, false, false];
@@ -145,7 +153,116 @@
       disp.set(d.node, u); meas.set(d.node, m);
     });
     if (p.show.interp) GM.fillUnmeasured(p, disp, meas);
+    disp.fixed = a.mode === 'defl'; // drawn to one scale for the whole record, not stretched frame by frame
     return disp;
+  }
+
+  /* ---------- deflection from the measured acceleration ---------- */
+  // every channel integrated twice to displacement in mm (DSP.toMotion: frequency domain, high-pass p.defl.fLow), with
+  // its largest deflection, when it happens, peak-to-peak and RMS. max: the largest of the setup being played (the
+  // scale of the animation and the legend); top: the largest of all channels. Calculated when first needed.
+  const fmtMm = x => (Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : Math.abs(x) >= 0.1 ? x.toFixed(2) : x.toPrecision(2)) + ' mm';
+  function deflection(w, v) {
+    if (v.dfl) return v.dfl;
+    if (!v.chan || v.issue) return null;
+    const p = P(w), s = p.defl;
+    const ch = v.chan.map(x => {
+      if (!x) return null;
+      try {
+        const r = DSP.toMotion(x.y, 1 / x.dx, x.yUnit, { to: 'disp', unit: s.unit, fLow: s.fLow, fHigh: s.fHigh });
+        let max = 0, at = 0, lo = Infinity, hi = -Infinity, ss = 0;
+        for (let i = 0; i < r.y.length; i++) { const y = r.y[i], a = Math.abs(y); if (a > max) { max = a; at = i; } if (y < lo) lo = y; if (y > hi) hi = y; ss += y * y; }
+        return { y: r.y, max, at, t: (x.x0 || 0) + at * x.dx, pp: hi - lo, rms: Math.sqrt(ss / r.y.length), from: r.from, assumed: r.assumed };
+      } catch (e) { return { error: e.message }; }
+    });
+    const ok = k => ch[k] && ch[k].y;
+    let best = null, top = null;
+    ch.forEach((c, k) => {
+      if (!ok(k)) return;
+      if (top == null || c.max > ch[top].max) top = k;
+      if (setupOf(p.dofs[k]) === v.timeSetup && (best == null || c.max > ch[best].max)) best = k;
+    });
+    const bad = ch.find(c => c && c.error);
+    v.dfl = { ch, best, top, max: best != null ? ch[best].max : 0, assumed: ch.some(c => c && c.assumed), error: bad ? bad.error : null };
+    return v.dfl;
+  }
+  const where = (p, k) => { const d = p.dofs[k]; return `node ${d.node ?? '?'} ${d.dir}`; };
+  function deflInfo(w, v) {
+    const p = P(w), D = deflection(w, v);
+    if (!v.len) return 'Assign channels in the DOFs tab';
+    if (!D || !(D.max > 0)) return D && D.error ? '⚠ ' + D.error : 'No deflection to show';
+    const i = Math.floor(v.idx) % v.len, x0 = v.chan[D.best].x0 || 0;
+    let now = null; D.ch.forEach((c, k) => { if (c && c.y && setupOf(p.dofs[k]) === v.timeSetup && (now == null || Math.abs(c.y[i]) > Math.abs(D.ch[now].y[i]))) now = k; });
+    const c = D.ch[D.best];
+    return `t = ${fmt(x0 + i / (v.fs || 1))} s · now ${fmtMm(Math.abs(D.ch[now].y[i]))} at ${where(p, now)} · largest ${fmtMm(c.max)} at ${where(p, D.best)}, t = ${fmt(+c.t.toFixed(3))} s` +
+      ` · high-pass ${fmt(p.defl.fLow)} Hz${D.assumed ? ' · ⚠ no unit of motion: taken as m/s²' : ''}`;
+  }
+  function goToLargest(w, v) { // pauses on the sample with the largest deflection of all channels
+    const p = P(w), a = p.anim, D = deflection(w, v);
+    if (!D || D.top == null) throw new Error(D && D.error ? D.error : 'Assign the acceleration channels in the DOFs tab first');
+    a.mode = 'defl'; a.playing = false;
+    const su = setupOf(p.dofs[D.top]);
+    if (su !== v.timeSetup) { a.setup = su; v.seek = D.ch[D.top].at; buildBar(w, v); APP.queueCompute(w); return; }
+    v.idx = D.ch[D.top].at; buildBar(w, v); loop(w, v); draw(w, v); if (v.tab === 'defl') refreshSide(w, v);
+  }
+  async function deflSettings(w, v) {
+    const s = P(w).defl, x = v.chan && v.chan.find(Boolean), fs = x ? 1 / x.dx : Infinity, found = x && DSP.motionUnit(x.yUnit);
+    const r = await dialog({ title: 'Deflection from acceleration – ' + w.label,
+      intro: 'Each channel is integrated twice in the frequency domain. The high-pass removes what integration would turn into drift; motion below it is lost, so a slow (quasi-static) deflection – a vehicle standing on the deck – does not appear, only the vibration around it.',
+      fields: [
+        { key: 'unit', label: 'Unit of the channels', type: 'select', value: s.unit,
+          options: [['auto', found ? `From the windows: ${found.unit}` : `From the windows (${x && x.yUnit ? x.yUnit + ' is not a unit of motion' : 'none'}): taken as m/s²`], ...UI.MOTION_UNIT_OPTIONS] },
+        { key: 'fLow', label: 'High-pass frequency (Hz)', type: 'number', value: s.fLow, min: 0.001, hint: 'about a third of the lowest natural frequency' },
+        { key: 'fHigh', label: 'Low-pass frequency (Hz, 0 = none)', type: 'number', value: s.fHigh || 0, min: 0 }],
+      validate: q => !(q.fLow > 0 && q.fLow < fs / 2) ? `The high-pass frequency must be between 0 and ${fmt(fs / 2)} Hz` : q.fHigh && !(q.fHigh > q.fLow) ? 'The low-pass frequency must be above the high-pass frequency' : null,
+      ok: 'Apply' });
+    if (!r) return;
+    Object.assign(s, { unit: r.unit, fLow: +r.fLow, fHigh: +r.fHigh || 0 }); v.dfl = null;
+    if (v.tab === 'defl') refreshSide(w, v); draw(w, v); APP.emit();
+  }
+  function deflRows(w, v) { // [channel, node, direction, setup, largest, t, peak-to-peak, RMS] per DOF
+    const p = P(w), D = deflection(w, v);
+    return p.dofs.map((d, k) => { const x = S.wins.get(d.win), c = D && D.ch[k]; return { k, d, name: x ? x.label + ' ' + x.title : 'W' + d.win, c }; });
+  }
+  function deflPane(w, v) {
+    const p = P(w), pane = v.pane, a = p.anim;
+    const D = deflection(w, v), rows = deflRows(w, v);
+    pane.append(h('div', { class: 'geo-tools' },
+      a.mode === 'defl' && a.playing ? btn('⏸ Pause', () => { a.playing = false; buildBar(w, v); draw(w, v); refreshSide(w, v); }, 'Stop the deflection where it is')
+        : btn('▶ Animate', () => { a.mode = 'defl'; a.playing = true; buildBar(w, v); loop(w, v); draw(w, v); refreshSide(w, v); }, 'Play the deflection on the model'),
+      btn('Largest', () => goToLargest(w, v), 'Go to the moment of the largest deflection (paused)'),
+      btn('Integration…', () => deflSettings(w, v), 'Unit of the channels, high-pass and low-pass of the integration'),
+      btn('Windows', () => deflWindows(w, v), 'A displacement window for every channel (Signal tools ▸ Integrate), linked to it'),
+      btn('Copy', async () => { await navigator.clipboard.writeText(deflText(w, v)); toast('Deflection table copied'); }, 'Copy the table (tab-separated, for a spreadsheet)')));
+    if (!p.dofs.length) { pane.append(h('p', { class: 'geo-hint' }, 'Assign the acceleration channels in the DOFs tab first.')); return; }
+    if (!D) { pane.append(h('p', { class: 'geo-warn' }, v.issue ? '⚠ ' + v.issue : 'Waiting for the channel data…')); return; }
+    const s = p.defl, top = D.top != null ? D.ch[D.top] : null;
+    if (top) pane.append(h('p', { class: 'geo-defl-top' }, `Largest deflection: ${fmtMm(top.max)} at ${where(p, D.top)}, t = ${fmt(+top.t.toFixed(3))} s` + (v.setups.length > 1 ? ` (setup ${setupOf(p.dofs[D.top])})` : '')));
+    pane.append(h('p', { class: 'geo-hint' }, `The acceleration (${top ? top.from : '?'}${s.unit === 'auto' ? ', from the windows' : ''}) integrated twice, high-pass ${fmt(s.fLow)} Hz${s.fHigh ? `, low-pass ${fmt(s.fHigh)} Hz` : ''}, over the visible part of the channels. Only the vibration above the high-pass is included – not a slow (quasi-static) deflection.`));
+    if (D.assumed) pane.append(h('p', { class: 'geo-warn' }, '⚠ A channel has no unit of motion; it is taken as m/s². Set the unit with Integration… if it is g, mg, mm/s² or Gal.'));
+    if (D.error) pane.append(h('p', { class: 'geo-warn' }, '⚠ ' + D.error));
+    const cell = (t, on) => h('span', { class: on ? 'geo-defl-max' : '' }, t);
+    pane.append(table(['Channel', 'Node', 'Dir.', 'Largest', 't (s)', 'Peak–peak', 'RMS'], rows.map(({ k, d, name, c }) => {
+      const on = k === D.top;
+      if (!c || !c.y) return [cell(name), cell(String(d.node ?? '–')), cell(d.dir), cell(c && c.error ? '⚠' : '–'), cell(''), cell(''), cell('')];
+      const go = h('a', { href: '#', class: 'geo-link', title: 'Show this moment' }, fmt(+c.t.toFixed(3)));
+      go.onclick = e => { e.preventDefault(); UI.guard(() => { a.mode = 'defl'; a.playing = false; if (setupOf(d) !== v.timeSetup) { a.setup = setupOf(d); v.seek = c.at; buildBar(w, v); APP.queueCompute(w); } else { v.idx = c.at; buildBar(w, v); loop(w, v); draw(w, v); } })(); };
+      return [cell(name, on), cell(String(d.node ?? '–'), on), cell(d.dir, on), cell(fmtMm(c.max), on), go, cell(fmtMm(c.pp), on), cell(fmtMm(c.rms), on)];
+    }), [null, '44px', '40px', '64px', '58px', '64px', '58px']));
+  }
+  function deflText(w, v) {
+    const p = P(w), s = p.defl, rows = deflRows(w, v), r6 = x => +x.toPrecision(6);
+    return [`Deflection from acceleration – high-pass ${s.fLow} Hz${s.fHigh ? `, low-pass ${s.fHigh} Hz` : ''}`,
+      ['Channel', 'Setup', 'Node', 'Direction', 'Largest (mm)', 't (s)', 'Peak-peak (mm)', 'RMS (mm)'].join('\t'),
+      ...rows.map(({ d, name, c }) => [name, setupOf(d), d.node ?? '', d.dir, ...(c && c.y ? [r6(c.max), r6(c.t), r6(c.pp), r6(c.rms)] : ['', '', '', ''])].join('\t'))].join('\r\n');
+  }
+  function deflWindows(w, v) { // Signal tools ▸ Integrate on every channel: displacement windows that follow the channels
+    const s = P(w).defl, params = { to: 'disp', unit: s.unit, fLow: s.fLow, fHigh: s.fHigh || 0 }, same = c => c.op && c.op.type === 'integrate' && JSON.stringify(c.op.params) === JSON.stringify(params);
+    const wins = [...new Set(P(w).dofs.map(d => d.win))].map(id => S.wins.get(id)).filter(x => x && x.data && x.data.y && !x.data.x);
+    if (!wins.length) throw new Error('No channel window is open');
+    let made = 0;
+    for (const x of wins) if (![...x.children].some(id => { const c = S.wins.get(id); return c && same(c); })) { APP.derive(x, 'integrate', params); made++; }
+    toast(made ? `${made} displacement window${made > 1 ? 's' : ''} (mm), linked to the channels` : 'The displacement windows are open already');
   }
 
   /* ---------- 3D view ---------- */
@@ -204,6 +321,7 @@
     const a = p.anim, statik = a.style === 'static' && (a.mode === 'ods' || a.mode === 'fdd');
     const disp = displacements(w, v, statik ? 0 : undefined), amp = a.scale * 0.12 * b.R * 2;
     let maxMag = 0; if (disp) disp.forEach(u => { maxMag = Math.max(maxMag, Math.hypot(...u)); });
+    if (disp && disp.fixed) maxMag = 1;
     const project = dsp => { // node id → screen point for a displacement field
       const pos = new Map(), k = dsp && maxMag > 0 ? amp / maxMag : 0;
       for (const n of p.nodes) { const u = dsp && dsp.get(n.id); pos.set(n.id, u ? pr.at(n.x + u[0] * k, n.y + u[1] * k, n.z + u[2] * k) : pr.at(n.x, n.y, n.z)); }
@@ -260,7 +378,7 @@
       if (p.show.labels) { ctx.fillStyle = on ? '#1883d7' : muted; ctx.fillText(n.name ? `${n.id} ${n.name}` : String(n.id), q.sx + 4, q.sy - 2); }
       v.screen.set(n.id, q);
     }
-    if (disp && p.show.legend) legend(ctx, W, H, ink, muted);
+    if (disp && p.show.legend) legend(ctx, W, H, ink, muted, disp.fixed && v.dfl ? v.dfl.max : null);
     axes(ctx, pr, H); info(w, v);
   }
   function axes(ctx, pr, H) {
@@ -271,14 +389,15 @@
       ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(l, o.x + r[0] * 30, o.y - r[2] * 30);
     });
   }
-  function legend(ctx, W, H, ink, muted) { // colour scale of the deflection
+  function legend(ctx, W, H, ink, muted, mm) { // colour scale of the deflection: relative, or up to mm millimetres
     const x = W - 34, y0 = 34, hh = Math.min(140, H - 90);
     if (hh < 40) return;
     for (let i = 0; i < hh; i++) { ctx.fillStyle = heat(1 - i / hh); ctx.fillRect(x, y0 + i, 12, 1.2); }
     ctx.strokeStyle = muted; ctx.lineWidth = 0.6; ctx.strokeRect(x + 0.5, y0 + 0.5, 12, hh);
     ctx.fillStyle = ink; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText('100 %', x - 3, y0); ctx.fillText('50 %', x - 3, y0 + hh / 2); ctx.fillText('0', x - 3, y0 + hh);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('Deflection', x + 2, y0 - 6);
+    ctx.fillText(mm ? fmtMm(mm) : '100 %', x - 3, y0); ctx.fillText(mm ? fmtMm(mm / 2) : '50 %', x - 3, y0 + hh / 2); ctx.fillText('0', x - 3, y0 + hh);
+    ctx.textBaseline = 'bottom';
+    if (mm) { ctx.textAlign = 'right'; ctx.fillText('Deflection (mm)', W - 6, y0 - 6); } else { ctx.textAlign = 'center'; ctx.fillText('Deflection', x + 2, y0 - 6); }
   }
   function info(w, v) {
     const p = P(w), a = p.anim, sh = v.shape;
@@ -290,6 +409,7 @@
     else if (v.tool === 'lines') t = 'Click nodes one after the other (Esc ends)';
     else if (v.issue) t = '⚠ ' + v.issue;
     else if (a.mode === 'time') t = v.len ? `t = ${fmt((Math.floor(v.idx) % v.len) / (v.fs || 1))} s` : 'Assign channels in the DOFs tab';
+    else if (a.mode === 'defl') t = deflInfo(w, v);
     else if (a.mode === 'ods' || a.mode === 'fdd') t = !p.dofs.length ? 'Assign channels in the DOFs tab' : sh ? `${modeNo(v, sh.f)}${a.mode === 'ods' ? 'ODS' : 'Mode shape'} at ${fmt(sh.f)} Hz${a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : a.playing ? '' : ` · phase ${Math.round((v.theta || 0) * 180 / Math.PI) % 360}°`}${a.style === 'sweep' ? ' · sweeping' : ''}` : 'Pick a frequency (FDD tab or the box above)';
     if (v.recording) t = '● Recording… ' + t;
     v.infoEl.textContent = t;
@@ -311,9 +431,9 @@
       v.raf = 0;
       if (!w.el.isConnected) return;                           // closed (a hidden workspace tab keeps it running)
       const a = P(w).anim;
-      if (a.mode === 'off' || !a.playing || (a.style === 'static' && a.mode !== 'time')) { v.last = 0; draw(w, v); return; }
+      if (a.mode === 'off' || !a.playing || (a.style === 'static' && !inTime(a.mode))) { v.last = 0; draw(w, v); return; }
       const dt = v.last ? Math.min(0.1, (t - v.last) / 1000) : 0; v.last = t;
-      if (a.mode === 'time') v.idx = v.len ? (v.idx + dt * (v.fs || 1) * a.rate) % v.len : 0;
+      if (inTime(a.mode)) v.idx = v.len ? (v.idx + dt * (v.fs || 1) * a.rate) % v.len : 0;
       else {
         v.theta = ((v.theta || 0) + dt * Math.PI * a.speed) % (2 * Math.PI);
         if (a.style === 'sweep' && v.S) { // the frequency runs through the sweep range in 20 s at speed 1
@@ -329,7 +449,7 @@
   }
   function stepPhase(w, v, dir) { // one step back / forward while paused
     const a = P(w).anim;
-    if (a.mode === 'time') v.idx = v.len ? (v.idx + dir * Math.max(1, Math.round(v.len / 200)) + v.len) % v.len : 0;
+    if (inTime(a.mode)) v.idx = v.len ? (v.idx + dir * Math.max(1, Math.round(v.len / 200)) + v.len) % v.len : 0;
     else v.theta = (((v.theta || 0) + dir * Math.PI / 12) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
     draw(w, v);
   }
@@ -339,7 +459,7 @@
     if (!v.canvas.captureStream || typeof MediaRecorder === 'undefined') throw new Error('Recording video is not supported here');
     const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t));
     if (!type) throw new Error('No video format is available for recording');
-    const cycle = 2 / a.speed, secs = a.mode === 'time' ? 6 : a.style === 'sweep' ? Math.min(30, 20 / a.speed) : Math.ceil(4 / cycle) * cycle; // whole cycles, at least 4 s; a sweep runs once
+    const cycle = 2 / a.speed, secs = inTime(a.mode) ? 6 : a.style === 'sweep' ? Math.min(30, 20 / a.speed) : Math.ceil(4 / cycle) * cycle; // whole cycles, at least 4 s; a sweep runs once
     a.playing = true; if (a.style === 'static') a.style = 'dwell'; buildBar(w, v); loop(w, v);
     const rec = new MediaRecorder(v.canvas.captureStream(30), { mimeType: type }), parts = [];
     rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
@@ -353,7 +473,7 @@
   function viewOf(w) {
     let v = views.get(w); if (v) return v;
     if (!w.op.params || !w.op.params.nodes) w.op.params = Object.assign(defaults(), w.op.params || {});
-    const p = P(w); for (const k of ['anim', 'show', 'fdd', 'view', 'edit', 'efdd']) p[k] = Object.assign(defaults()[k], p[k] || {});
+    const p = P(w); for (const k of ['anim', 'show', 'fdd', 'view', 'edit', 'efdd', 'defl']) p[k] = Object.assign(defaults()[k], p[k] || {});
     if (!Array.isArray(p.modes)) p.modes = [];
     v = { w, tab: 'nodes', sel: null, lineFrom: null, surfPick: [], tool: 'select', theta: 0, idx: 0, modeSel: 0 };
     v.root = h('div', { class: 'geo' });
@@ -395,7 +515,7 @@
     v.bar.append(mode);
     if (a.mode !== 'off') {
       v.bar.append(barBtn('◀', 'Step back (while paused)', () => { a.playing = false; buildBar(w, v); stepPhase(w, v, -1); }),
-        barBtn(a.playing ? '⏸' : '▶', 'Play / pause', () => { a.playing = !a.playing; if (a.playing && a.style === 'static') a.style = 'dwell'; buildBar(w, v); loop(w, v); draw(w, v); }),
+        barBtn(a.playing ? '⏸' : '▶', 'Play / pause', () => { a.playing = !a.playing; if (a.playing && a.style === 'static') a.style = 'dwell'; buildBar(w, v); loop(w, v); draw(w, v); if (v.tab === 'defl') refreshSide(w, v); }),
         barBtn('▶|', 'Step forward (while paused)', () => { a.playing = false; buildBar(w, v); stepPhase(w, v, 1); }));
     }
     if (a.mode === 'ods' || a.mode === 'fdd') {
@@ -423,12 +543,14 @@
       sp.oninput = () => { a.speed = +sp.value; };
       v.bar.append(h('span', { class: 'geo-lab' }, 'Speed'), sp);
     }
-    if (a.mode === 'time') {
+    if (inTime(a.mode)) {
       const rt = sel(RATES, a.rate, 'geo-sel', 'Playback speed'); rt.onchange = () => { a.rate = +rt.value; }; v.bar.append(rt);
       if (v.setups && v.setups.length > 1) { // setups were recorded at different times: one at a time
         const ss = sel(v.setups.map(s => [s, 'Setup ' + s]), v.timeSetup, 'geo-sel', 'The setup to play – setups were not recorded at the same time');
         ss.onchange = () => { a.setup = +ss.value; v.idx = 0; APP.queueCompute(w); }; v.bar.append(ss);
       }
+      if (a.mode === 'defl') v.bar.append(barBtn('Largest', 'Go to the moment of the largest deflection (paused)', () => goToLargest(w, v)),
+        barBtn('Integration…', 'Unit of the channels and the high-pass of the integration', () => deflSettings(w, v)));
     }
     if (a.mode !== 'off') {
       const sc = h('input', { type: 'range', min: 0.1, max: 4, step: 0.1, value: a.scale, title: 'Deflection scale', class: 'geo-range' });
@@ -561,7 +683,7 @@
   }
 
   /* ---------- editor tabs ---------- */
-  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['fdd', 'FDD'], ['modes', 'Modes']];
+  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['fdd', 'FDD'], ['modes', 'Modes'], ['defl', 'Deflection']];
   function buildTabs(w, v) {
     const tabs = v.root.querySelector('.geo-tabs');
     tabs.replaceChildren(...TABS.map(([k, l]) => { const b = h('button', { class: 'geo-tab' + (v.tab === k ? ' on' : '') }, l); b.onclick = () => { v.tab = k; buildTabs(w, v); refreshSide(w, v); }; return b; }));
@@ -620,6 +742,7 @@
     } else if (v.tab === 'dofs') dofPane(w, v);
     else if (v.tab === 'fdd') fddPane(w, v);
     else if (v.tab === 'modes') modesPane(w, v);
+    else if (v.tab === 'defl') deflPane(w, v);
   }
   const nextId = p => p.nodes.reduce((m, n) => Math.max(m, n.id), 0) + 1;
   function freeNode(p) { const used = new Set(p.dofs.map(d => d.node)); const n = p.nodes.find(x => !used.has(x.id)); return n ? n.id : (p.nodes[0] ? p.nodes[0].id : null); }
@@ -1298,7 +1421,7 @@
     if (v.running) return 'georun';
     if (v.tool !== 'select') return 'geodraw';
     const roving = v.setups && v.setups.length > 1; // several setups: the Roving Tests pages
-    return { lines: 'geomodel', surfaces: 'geomodel', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
+    return { lines: 'geomodel', surfaces: 'geomodel', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
   root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, openGeometry, helpTopic };

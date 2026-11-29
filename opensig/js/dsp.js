@@ -352,6 +352,54 @@
     return out;
   }
 
+  /* ---------- Integration: acceleration → velocity → displacement ---------- */
+  // x integrated order (1 or 2) times in the frequency domain: ÷ (j2πf)^order. Its straight-line trend is removed and
+  // its ends are tapered (one period of fLow, at most 10 % of the record), and a zero-phase 4th-order Butterworth
+  // high-pass at fLow keeps offsets and low-frequency noise from growing into drift; fHigh > 0 adds a low-pass.
+  // Below fLow the motion is lost – an accelerometer does not see slow (quasi-static) movement.
+  function integrate(x, fs, opt = {}) {
+    const n = x.length, order = opt.order === 1 ? 1 : 2, fLow = opt.fLow > 0 ? +opt.fLow : 0.5, fHigh = opt.fHigh > 0 ? +opt.fHigh : 0;
+    if (n < 8) throw new Error('Too few samples to integrate');
+    if (!(fLow < fs / 2)) throw new Error(`The high-pass frequency must be below half the sample rate (${fs / 2} Hz)`);
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i++) { sx += i; sy += x[i]; sxx += i * i; sxy += i * x[i]; }
+    const b = (n * sxy - sx * sy) / (n * sxx - sx * sx), a = (sy - b * sx) / n;
+    const N = nextPow2(2 * n), re = new Float64Array(N), im = new Float64Array(N), nt = Math.max(1, Math.min(Math.floor(n / 10), Math.round(fs / fLow)));
+    for (let i = 0; i < n; i++) { const e = Math.min(i, n - 1 - i); re[i] = (x[i] - a - b * i) * (e < nt ? 0.5 - 0.5 * Math.cos(Math.PI * e / nt) : 1); }
+    fft(re, im, false);
+    re[0] = im[0] = 0;
+    for (let k = 1; k <= N / 2; k++) {
+      const f = k * fs / N, wf = 2 * Math.PI * f;
+      let g = 1 / Math.sqrt(1 + Math.pow(fLow / f, 8)); if (fHigh) g /= Math.sqrt(1 + Math.pow(f / fHigh, 8));
+      const r = re[k], q = im[k];
+      if (order === 1) { re[k] = g * q / wf; im[k] = -g * r / wf; } // ÷ jω
+      else { re[k] = -g * r / (wf * wf); im[k] = -g * q / (wf * wf); } // ÷ (jω)² = ÷ −ω²
+      if (k < N / 2) { re[N - k] = re[k]; im[N - k] = -im[k]; } else im[k] = 0;
+    }
+    fft(re, im, true);
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = re[i] / N;
+    return out;
+  }
+  // a unit of motion → { kind: 'acc' | 'vel' | 'disp', toSI: factor to m/s², m/s or m, unit } (null: not a motion unit)
+  const MOTION_UNITS = { 'm/s²': ['acc', 1], 'mm/s²': ['acc', 1e-3], 'cm/s²': ['acc', 1e-2], 'gal': ['acc', 1e-2], 'g': ['acc', 9.80665], 'mg': ['acc', 9.80665e-3],
+    'm/s': ['vel', 1], 'mm/s': ['vel', 1e-3], 'cm/s': ['vel', 1e-2], 'm': ['disp', 1], 'cm': ['disp', 1e-2], 'mm': ['disp', 1e-3], 'µm': ['disp', 1e-6] };
+  function motionUnit(u) {
+    const k = String(u || '').trim().replace(/\s+/g, '').replace(/(\^2|2)$/, '²').replace(/^u(?=m)/, 'µ'), r = MOTION_UNITS[k] || MOTION_UNITS[k.toLowerCase()];
+    return r ? { kind: r[0], toSI: r[1], unit: MOTION_UNITS[k] ? k : k.toLowerCase() } : null;
+  }
+  // a measured signal (unit yUnit, or opt.unit unless 'auto') → velocity in mm/s or displacement in mm (opt.to: 'vel' | 'disp').
+  // A signal without a motion unit is taken as acceleration in m/s² (assumed: true).
+  function toMotion(y, fs, yUnit, opt = {}) {
+    const to = opt.to === 'vel' ? 'vel' : 'disp', given = opt.unit && opt.unit !== 'auto' ? motionUnit(opt.unit) : motionUnit(yUnit);
+    if (opt.unit && opt.unit !== 'auto' && !given) throw new Error('Unknown unit: ' + opt.unit);
+    const u = given || { kind: 'acc', toSI: 1, unit: 'm/s²' }, order = u.kind === 'acc' ? (to === 'disp' ? 2 : 1) : u.kind === 'vel' && to === 'disp' ? 1 : 0;
+    if (!order) throw new Error(u.kind === 'disp' ? `The signal is a displacement already (${u.unit})` : `The signal is a velocity already (${u.unit})`);
+    const r = integrate(y, fs, { order, fLow: opt.fLow, fHigh: opt.fHigh }), k = u.toSI * 1000;
+    for (let i = 0; i < r.length; i++) r[i] *= k;
+    return { y: r, unit: to === 'disp' ? 'mm' : 'mm/s', from: u.unit, assumed: !given };
+  }
+
   // Butterworth IIR via cascaded biquads (bilinear transform, RBJ formulas).
   function butterworthSections(type, order, fs, f1, f2) {
     const secs = [], nSec = Math.max(1, Math.round(order / 2));
@@ -1513,7 +1561,7 @@
     findDelay, shiftSignal, shannonEntropy, higuchiFD, dampingFromSpectrum, toOrderDomain, fromOrderDomain,
     complexSpectrum, inverseSpectrum, TAU, isPow2, nextPow2, fft, rfft, ifftReal, WINDOWS, makeWindow, mean, removeMean, removeTrend,
     SPECTRUM_TYPES, ZERO_PADDING, defaultSpectrumSettings, spectrum, spectrogram, smoothArray,
-    fftFilter, iirFilter, butterworthSections, movingAverage, autocorrelation, crossCorrelation, convolution, crossSpectral,
+    fftFilter, integrate, motionUnit, toMotion, iirFilter, butterworthSections, movingAverage, autocorrelation, crossCorrelation, convolution, crossSpectral,
     hilbertEnvelope, instantaneousFrequency, resample, removePeaks, integral, differentiate, histogram, scale,
     octaveBands, aWeightDb, cWeightDb, stats, quantile, interpPeak, zeroCrossingRate, harmonicAnalysis,
     spectralMeasures, weightedLevel, defaultPeakSettings, svPeaks, peakDistance, srs, GENERATOR_TYPES, generate,

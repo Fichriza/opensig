@@ -183,6 +183,13 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
     cross-spectral matrix, prominence-picked peaks, first singular vector). Dwell, a still 0° / 180° display, or a
     frequency sweep; step back / forward while paused; recording to WebM/MP4 (MediaRecorder); a colour legend for
     the deflection; unmeasured nodes can follow their neighbours.
+  - Deflection from acceleration: an animation mode and a Deflection tab. Every channel is integrated twice
+    (`DSP.toMotion` / `DSP.integrate`: trend removed, ends tapered, ÷ (j2πf)² with a zero-phase 4th-order Butterworth
+    high-pass, 0.5 Hz by default, and an optional low-pass; units m/s², g, mg, mm/s², cm/s²/Gal or velocity) to mm; the
+    model plays the deflection at one scale for the record with the legend in mm; the tab lists each channel's largest
+    deflection, its time (click to show it), peak-to-peak and RMS, Largest jumps to the overall maximum (switching
+    setup), Copy gives a table and Windows opens linked displacement windows (Signal tools ▸ Integrate…, op
+    `integrate`). Slow (quasi-static) deflection below the high-pass is not recoverable from accelerometers.
   - Files: Save… writes an OpenSig geometry (.osgeo: JSON with nodes, lines, surfaces, cylinder axis and, optionally,
     the sensor layout by channel name – reopening connects open signal windows with the same names) or a universal
     file (.unv); Open… reads .osgeo and .uff/.unv (replace or add). `.osgeo` files also open from File ▸ Open and by

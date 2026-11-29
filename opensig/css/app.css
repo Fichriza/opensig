@@ -593,6 +593,10 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .geo-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-bottom: 6px; }
 .geo-hint { color: var(--geo-muted); font-size: 11px; margin: 4px 0; }
 .geo-warn { color: #c62f3b; font-size: 11px; }
+.geo-defl-top { font-weight: 600; margin: 6px 0 2px; }
+.geo-defl-max { font-weight: 700; color: #c62f3b; }
+.geo-link { color: #1883d7; text-decoration: none; }
+.geo-link:hover { text-decoration: underline; }
 .geo-table { width: 100%; border-collapse: collapse; }
 .geo-table.geo-fixed { table-layout: fixed; }
 .geo-table th { font-weight: 600; font-size: 11px; text-align: left; color: var(--geo-muted); padding: 2px; border-bottom: 1px solid var(--geo-line); }
