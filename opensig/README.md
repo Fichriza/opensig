@@ -67,7 +67,8 @@ Command line: `/S` silent, `/D=<folder>`, `/NODESKTOP`, `/NOSTARTMENU`, `/NOASSO
 powershell -ExecutionPolicy Bypass -File desktop/build-installer.ps1
 ```
 
-The version shown in Settings ▸ Apps defaults to `1.<yy>.<MMdd>` of the build day (`-Version 1.2.3` to set it);
+The version shown in Settings ▸ Apps defaults to `1.<yy>.<MMdd>` of the build day (`-Version 1.2.3` to set it,
+`-Version 1.26.1129.1` for a second release on one day);
 `-App desktop/dist/OpenSig-new.exe` packs a build made while OpenSig was running. The
 installer is not code-signed, so Windows SmartScreen may show "Windows protected your PC" on the first run: click
 *More info* ▸ *Run anyway*, or sign `OpenSig-Setup.exe` with your own certificate before handing it out.

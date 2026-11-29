@@ -1,6 +1,7 @@
 # Builds dist\OpenSig-Setup.exe: the installer (Setup.cs) carrying dist\OpenSig.exe, gzip-compressed.
 # OpenSig.exe is built first when it is missing or with -Rebuild. -Version sets the version shown in Settings ▸ Apps
-# (default: 1.<yy>.<MMdd> of today). -App packs another build (e.g. dist\OpenSig-new.exe while OpenSig is running).
+# (default: 1.<yy>.<MMdd> of today; add a fourth number, 1.26.1129.1, for a second release on one day). -App packs
+# another build (e.g. dist\OpenSig-new.exe while OpenSig is running).
 param([string]$Version = '', [switch]$Rebuild, [string]$App = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -14,7 +15,8 @@ if ($Rebuild -or -not (Test-Path $app) -or -not (Test-Path $ico)) {
   if ($LASTEXITCODE) { throw "build.ps1 failed ($LASTEXITCODE)" }
 }
 if (-not $Version) { $Version = '1.' + (Get-Date -Format 'yy') + '.' + [int](Get-Date -Format 'MMdd') }
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3" }
+if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Version must look like 1.2.3 or 1.2.3.4" }
+$full = if ($Version.Split('.').Count -eq 4) { $Version } else { "$Version.0" } # the assembly version has four numbers
 
 # 1. the payload: OpenSig.exe, gzip-compressed
 $gz = Join-Path $cache 'OpenSig.exe.gz'
@@ -29,8 +31,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("OpenSig Setup")]
 [assembly: AssemblyProduct("OpenSig")]
 [assembly: AssemblyDescription("Installs OpenSig, signal analysis with linked windows")]
-[assembly: AssemblyVersion("$Version.0")]
-[assembly: AssemblyFileVersion("$Version.0")]
+[assembly: AssemblyVersion("$full")]
+[assembly: AssemblyFileVersion("$full")]
 static class Info { public const string Version = "$Version"; }
 "@ | Set-Content -Encoding UTF8 $info
 
