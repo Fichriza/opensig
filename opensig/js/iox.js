@@ -441,6 +441,8 @@
         const head = exists ? '' : 'time,' + ins.map(w => `"${w.title}"`).join(',') + '\r\n';
         await HOST.writeText(a1, head + new Date().toISOString() + ',' + ins.map(w => IO.fmtNum(w.data.value)).join(',') + '\r\n', true); return '';
       }
+      case '-apistart': return 'HTTP API: http://127.0.0.1:' + await root.API.start(a1 ? +a1 : null) + '/api'; // this session only
+      case '-apistop': await root.API.stop(); return '';
       case '-help': return 'See OpenSig.exe -help';
       default:
         if (!cmd.startsWith('-')) { const f = await fileOf(args[0]); await UI.openFile(f, /\.(osw|json)$/i.test(args[0]) ? 'workspace' : null); return ''; }
@@ -509,7 +511,7 @@
   root.UI_ACQ = acquisitionDialog;
 
   IOX.render = () => APP.emit && APP.emit();
-  Object.assign(IOX, { logInstruments, stopInstLog, networkReceiver, networkSender, serialInput, serialOutput, batchDialog, scriptGenerator, calibrationDialog, acquisitionDialog, startLog, stopLog, restoreOnStart, findWin });
+  Object.assign(IOX, { streamWindow, logInstruments, stopInstLog, networkReceiver, networkSender, serialInput, serialOutput, batchDialog, scriptGenerator, calibrationDialog, acquisitionDialog, startLog, stopLog, restoreOnStart, findWin });
   root.IOX = IOX;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(restoreOnStart, 50)); else setTimeout(restoreOnStart, 50);
 })(window);

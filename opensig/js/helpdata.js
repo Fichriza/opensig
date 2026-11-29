@@ -166,7 +166,52 @@ ${SEE('workspaces', 'opening')}`),
 ${SEE('batch', 'customtools')}`),
       T('batch', 'Batch file processing', ['batch', 'automation', 'command line', 'script generator'], `
 <p>${P('File', 'Batch file processing…')} runs the current set of analysis windows over many files: each file replaces the source signal in turn, and the results (instrument values, saved signals or pictures) are written to a folder.</p>
-<p>In the desktop app, ${P('File', 'Batch file processing script generator…')} writes a <code>.bat</code> file built on the command-line switches of <code>OpenSig.exe</code>, for example <code>-loadsws</code>, <code>-getvalue</code> and <code>-saveascii</code>. Run <code>OpenSig.exe -help</code> for the full list.</p>`)
+<p>In the desktop app, ${P('File', 'Batch file processing script generator…')} writes a <code>.bat</code> file built on the command-line switches of <code>OpenSig.exe</code>, for example <code>-loadsws</code>, <code>-getvalue</code> and <code>-saveascii</code>. Run <code>OpenSig.exe -help</code> for the full list.</p>
+<p>Programs can also drive OpenSig while it runs through the ${L('api', 'HTTP API')}.</p>`),
+      T('api', 'HTTP API', ['api', 'http api', 'rest', 'json', 'python', 'matlab', 'labview', 'powershell', 'curl', 'remote control', 'port', 'apistart'], `
+<p>In the desktop app, ${P('System control', 'HTTP API…')} lets programs on this PC – Python, MATLAB, LabVIEW, Excel, PowerShell, curl – use OpenSig over HTTP: list the windows, read signals, spectra and instrument values, send signals, add analyses and calculations, and run the ${L('batch', 'command-line commands')}. Requests and answers are JSON.</p>
+<ul><li>Tick <b>Answer HTTP requests from programs on this PC</b> and choose the port (8790 by default). OpenSig remembers the choice and starts the API at every start. In a batch file, <code>OpenSig.exe -apistart [port]</code> starts it for this session only (and OpenSig, if it is not running); <code>-apistop</code> stops it.</li>
+<li>The address is <code>http://127.0.0.1:8790/api</code> or <code>http://localhost:8790/api</code>. Only programs on this PC can connect, and requests from web pages in a browser are refused, so a website cannot use it.</li>
+<li>The API works on the windows of the workspace tab that is shown. A window is named by its number (<code>3</code>), its name (<code>W3</code>) or its title (<code>RMS</code>, URL-encoded). Requests are handled one after the other.</li></ul>
+<h2>Requests</h2>
+<table class="hv-table"><tr><th>Request</th><th>What it does</th></tr>
+<tr><td style="white-space: nowrap"><code>GET /api</code></td><td>the list of endpoints</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/windows</code></td><td>all windows: name (<code>W3</code>), title, kind, analysis and its settings, inputs and outputs, number of values, sample rate, units, an instrument's value</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/windows/W3</code></td><td>one window</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/windows/W3/data</code></td><td>its data as JSON: <code>x0</code>, <code>dx</code> (or <code>x</code>) and <code>y</code>; <code>?format=csv</code> or <code>?format=wav</code>; <code>?part=visible</code> for the visible part only. 3D windows give <code>times</code>, <code>f0</code>, <code>df</code> and <code>values</code>; instruments their value and history</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/windows/W3/value</code></td><td>an instrument's value and unit</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/values</code></td><td>all instrument values</td></tr>
+<tr><td style="white-space: nowrap"><code>GET /api/windows/W3/image</code></td><td>the graph as a PNG picture</td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/signals</code></td><td>a new signal window: <code>{"title": "x", "sampleRate": 1000, "y": [...]}</code> (<code>"channels": [[...], [...]]</code> for several, <code>"x": [...]</code> for uneven spacing, <code>"yUnit"</code>), or a WAV file with <code>Content-Type: audio/wav</code> and <code>?title=</code></td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/signals</code></td><td>a live window: <code>{"title": "x", "sampleRate": 1000, "stream": 10}</code> keeps the last 10 s of the samples you add with <code>POST /api/windows/W5/samples</code> <code>{"y": [...]}</code> (or raw 32-bit floats)</td></tr>
+<tr><td style="white-space: nowrap"><code>PUT /api/windows/W1/data</code></td><td>new samples for a signal window (<code>{"y": [...], "sampleRate": 1000}</code> or WAV); its analyses are recomputed before the answer comes</td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/windows/W1/analyses</code></td><td>add an analysis: <code>{"type": "fft"}</code> (the Spectral analysis defaults, changed by <code>"params"</code>), <code>{"instrument": "RMS"}</code>, <code>{"type": "spectrogram"}</code>… <code>GET /api/analyses</code> lists the types, instruments and calculator functions</td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/calculations</code></td><td>a calculation window: <code>{"expr": "W1 - W2", "title": "difference"}</code></td></tr>
+<tr><td style="white-space: nowrap"><code>PATCH /api/windows/W3</code></td><td>change <code>"title"</code>, an analysis's <code>"params"</code>, a calculation's <code>"expr"</code>, the zoom <code>"view": {"from": 0.5, "to": 1}</code> (or <code>"all"</code>), or <code>"hidden"</code></td></tr>
+<tr><td style="white-space: nowrap"><code>DELETE /api/windows/W3</code></td><td>close a window (its analyses stay, unlinked)</td></tr>
+<tr><td style="white-space: nowrap"><code>GET / PUT /api/workspace</code></td><td>the workspace as JSON (as in an .osw file; <code>?data=0</code>: file references only) / load one in its place</td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/command</code></td><td>any command-line command: <code>{"args": ["-saveascii", "W1", "C:\\\\data\\\\w1.csv"]}</code> gives <code>{"ok": true, "output": ""}</code></td></tr>
+</table>
+<p>A successful request answers 200 (201 when something was made) with JSON. Errors answer <code>{"error": "…"}</code> with 400 (wrong request), 404 (no such window or endpoint), 409 (not possible for this window) or 422 (the analysis, formula or command failed). Add <code>?pretty</code> to indent the JSON.</p>
+<h2>Example: Python</h2>
+<pre>import json, urllib.request
+API = "http://127.0.0.1:8790/api"
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(API + path, data, {"Content-Type": "application/json"}, method=method)
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)
+
+sig = call("POST", "/signals", {"title": "test", "sampleRate": 1000, "y": [0, 1, 0, -1] * 250})
+call("POST", f"/windows/{sig['name']}/analyses", {"type": "fft"})
+call("POST", f"/windows/{sig['name']}/analyses", {"instrument": "RMS"})
+print(call("GET", "/values"))          # {"W3": {"title": "RMS", "value": 0.7071068, "unit": ""}}</pre>
+<h2>Example: PowerShell</h2>
+<pre>$api = "http://127.0.0.1:8790/api"
+Invoke-RestMethod "$api/windows"
+Invoke-RestMethod "$api/command" -Method Post -ContentType application/json -Body '{"args": ["-loadsws", "C:\\\\test\\\\rms.osw", "C:\\\\data\\\\input.wav"]}'
+(Invoke-RestMethod "$api/values").W3.value</pre>
+${SEE('batch', 'calculator', 'instruments')}`),
     ]),
 
     B('displaybook', 'Signal Display', '<p>Navigating, measuring by eye and styling the graphs.</p>', [

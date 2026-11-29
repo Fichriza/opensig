@@ -411,6 +411,7 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .hv-path { font-weight: 600; }
 .hv-body kbd { font: 11px var(--sans); border: 1px solid #b4b4b4; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: var(--hv-code); white-space: nowrap; }
 .hv-body code { font: 12px var(--mono); background: var(--hv-code); padding: 0 3px; }
+.hv-body pre { font: 12px/1.45 var(--mono); background: var(--hv-code); padding: 6px 9px; margin: 0 0 1em; overflow-x: auto; white-space: pre; }
 .hv-table { border-collapse: collapse; margin: 0 0 1em; font-size: 12.5px; }
 .hv-table th, .hv-table td { border: 1px solid #c8c8c8; padding: 3px 8px; text-align: left; vertical-align: top; }
 .hv-table th { background: var(--hv-code); }

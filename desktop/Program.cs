@@ -86,6 +86,7 @@ static class Automation
         "  -savesignalmetrics <window> <file.json>\r\n" +
         "  -extractvaluestocsv <file.csv>           append all instrument values as one CSV row\r\n" +
         "  -waitms <milliseconds>\r\n" +
+        "  -apistart [port] | -apistop               local HTTP API on 127.0.0.1 (default port 8790)\r\n" +
         "Windows are identified by title, \"W<n>\" or \"<n>#title\".";
 
     public static bool TryRunAsClient(string[] args, out int code)
@@ -149,6 +150,10 @@ class MainForm : Form
     readonly Dictionary<string, TcpClient> tcpClients = new Dictionary<string, TcpClient>();
     readonly Dictionary<string, SerialPort> serial = new Dictionary<string, SerialPort>();
     readonly Dictionary<string, string> media = new Dictionary<string, string>(); // video files served from disk: token → path
+    readonly Dictionary<string, TaskCompletionSource<Dictionary<string, object>>> apiWaits = new Dictionary<string, TaskCompletionSource<Dictionary<string, object>>>();
+    readonly object apiLock = new object();
+    readonly List<TcpListener> apiListeners = new List<TcpListener>();
+    int apiPort;
     bool pageReady;
     readonly object logLock = new object();
     void Log(string msg)
@@ -573,6 +578,16 @@ class MainForm : Form
                     Reply(id, true, true, null);
                     break;
                 }
+            case "apiServe": Reply(id, true, ApiServe(I(m, "port", 8790)), null); break;
+            case "apiStop": ApiStop(); Reply(id, true, true, null); break;
+            case "apiReply":
+                {
+                    TaskCompletionSource<Dictionary<string, object>> t;
+                    lock (apiWaits) { if (apiWaits.TryGetValue(S(m, "token"), out t)) apiWaits.Remove(S(m, "token")); }
+                    if (t != null) t.TrySetResult(m);
+                    Reply(id, true, true, null);
+                    break;
+                }
             case "log": Log("page: " + S(m, "text")); Reply(id, true, true, null); break;
             case "startArgs": Reply(id, true, Program.StartArgs, null); break;
             case "darkTitleBar": SetDarkTitleBar(B(m, "dark")); Reply(id, true, true, null); break;
@@ -684,8 +699,143 @@ class MainForm : Form
         return new Dictionary<string, object> { { "ok", false }, { "output", "Timed out" } };
     }
 
+    // ---------- local HTTP API (Help ▸ HTTP API) ----------
+    // Programs on this PC send HTTP requests to 127.0.0.1:<port>; each request goes to the page, which answers it.
+    // Web pages are refused (they send an Origin header, or a Host other than this PC when a domain is pointed here),
+    // so a website cannot use the API through the browser.
+    int ApiServe(int port)
+    {
+        if (port < 1 || port > 65535) throw new Exception("The port must be 1 to 65535.");
+        lock (apiLock)
+        {
+            if (apiListeners.Count > 0 && apiPort == port) return port;
+            ApiStop();
+            foreach (IPAddress a in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
+            {
+                TcpListener l = new TcpListener(a, port);
+                l.ExclusiveAddressUse = true; // no other program can listen on the same port
+                try { l.Start(); }
+                catch (SocketException)
+                {
+                    if (a.Equals(IPAddress.IPv6Loopback)) continue; // no IPv6 on this PC: 127.0.0.1 is enough
+                    throw new Exception("Port " + port + " is used by another program. Choose another port.");
+                }
+                apiListeners.Add(l);
+                new Thread(delegate()
+                {
+                    try { while (true) { TcpClient c = l.AcceptTcpClient(); new Thread(delegate() { ApiConnection(c, port); }) { IsBackground = true }.Start(); } }
+                    catch (Exception) { } // stopped
+                }) { IsBackground = true }.Start();
+            }
+            apiPort = port;
+        }
+        Log("api: listening on http://127.0.0.1:" + port + "/api");
+        return port;
+    }
+    void ApiStop()
+    {
+        lock (apiLock)
+        {
+            if (apiListeners.Count == 0) return;
+            foreach (TcpListener l in apiListeners) try { l.Stop(); } catch (Exception) { }
+            apiListeners.Clear(); Log("api: stopped");
+        }
+    }
+    static readonly Dictionary<int, string> HttpReasons = new Dictionary<int, string> {
+        { 200, "OK" }, { 201, "Created" }, { 204, "No Content" }, { 400, "Bad Request" }, { 403, "Forbidden" }, { 404, "Not Found" },
+        { 405, "Method Not Allowed" }, { 409, "Conflict" }, { 411, "Length Required" }, { 413, "Payload Too Large" }, { 415, "Unsupported Media Type" },
+        { 422, "Unprocessable Entity" }, { 431, "Request Header Fields Too Large" }, { 500, "Internal Server Error" }, { 503, "Service Unavailable" }, { 504, "Gateway Timeout" } };
+    static void ApiSend(Stream s, int status, string type, byte[] body, bool headOnly)
+    {
+        string reason; if (!HttpReasons.TryGetValue(status, out reason)) reason = "Status";
+        byte[] b = body ?? new byte[0];
+        byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.Length +
+            "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
+        s.Write(head, 0, head.Length);
+        if (!headOnly && b.Length > 0) s.Write(b, 0, b.Length);
+        s.Flush();
+    }
+    int ApiError(Stream s, int status, string message)
+    {
+        ApiSend(s, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json.Serialize(new Dictionary<string, object> { { "error", message } })), false);
+        return status;
+    }
+    static bool ApiHostOk(string host, int port)
+    {
+        string h = (host ?? "").Trim().ToLowerInvariant();
+        foreach (string n in new[] { "127.0.0.1", "localhost", "[::1]" }) if (h == n + ":" + port || (port == 80 && h == n)) return true;
+        return false;
+    }
+    void ApiConnection(TcpClient c, int port)
+    {
+        string method = "", target = ""; int status = 0;
+        try
+        {
+            using (c)
+            {
+                c.ReceiveTimeout = 30000; c.SendTimeout = 120000;
+                NetworkStream ns = c.GetStream();
+                // the request line and headers, up to the blank line; what follows is the start of the body
+                MemoryStream got = new MemoryStream(); byte[] buf = new byte[65536]; int headEnd = -1;
+                while (headEnd < 0)
+                {
+                    int n = ns.Read(buf, 0, buf.Length); if (n <= 0) return;
+                    got.Write(buf, 0, n);
+                    byte[] g = got.GetBuffer();
+                    for (int i = Math.Max(0, (int)got.Length - n - 3); i + 3 < got.Length; i++)
+                        if (g[i] == 13 && g[i + 1] == 10 && g[i + 2] == 13 && g[i + 3] == 10) { headEnd = i; break; }
+                    if (headEnd < 0 && got.Length > 65536) { status = ApiError(ns, 431, "The request headers are too long."); return; }
+                }
+                byte[] all = got.ToArray();
+                string[] lines = Encoding.ASCII.GetString(all, 0, headEnd).Split(new[] { "\r\n" }, StringSplitOptions.None);
+                string[] rl = lines[0].Split(' ');
+                if (rl.Length != 3 || !rl[2].StartsWith("HTTP/1.")) { status = ApiError(ns, 400, "Not an HTTP/1.x request."); return; }
+                method = rl[0].ToUpperInvariant(); target = rl[1];
+                Dictionary<string, string> hd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 1; i < lines.Length; i++) { int k = lines[i].IndexOf(':'); if (k > 0) hd[lines[i].Substring(0, k).Trim()] = lines[i].Substring(k + 1).Trim(); }
+                string v;
+                if (!ApiHostOk(hd.TryGetValue("Host", out v) ? v : null, port)) { status = ApiError(ns, 403, "Use http://127.0.0.1:" + port + "/ or http://localhost:" + port + "/."); return; }
+                if (hd.ContainsKey("Origin")) { status = ApiError(ns, 403, "Requests from web pages are not accepted. Use a program or script on this PC."); return; }
+                if (hd.TryGetValue("Transfer-Encoding", out v) && v.Length > 0) { status = ApiError(ns, 411, "Send the body with a Content-Length header (no chunked encoding)."); return; }
+                long len = 0;
+                if (hd.TryGetValue("Content-Length", out v) && (!long.TryParse(v, out len) || len < 0)) { status = ApiError(ns, 400, "Bad Content-Length."); return; }
+                if (len > 512L * 1024 * 1024) { status = ApiError(ns, 413, "The body is larger than 512 MB."); return; }
+                if (len > 0 && hd.TryGetValue("Expect", out v) && v.Equals("100-continue", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] cont = Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n"); ns.Write(cont, 0, cont.Length); ns.Flush();
+                }
+                byte[] body = new byte[len];
+                int have = (int)Math.Min(all.Length - headEnd - 4, len);
+                Array.Copy(all, headEnd + 4, body, 0, have);
+                while (have < len) { int n = ns.Read(body, have, (int)Math.Min(len - have, 1 << 20)); if (n <= 0) { status = ApiError(ns, 400, "The body ended early."); return; } have += n; }
+                if (!pageReady) { status = ApiError(ns, 503, "OpenSig is still starting."); return; }
+
+                string token = Guid.NewGuid().ToString("N"), ct = hd.TryGetValue("Content-Type", out v) ? v : "";
+                TaskCompletionSource<Dictionary<string, object>> t = new TaskCompletionSource<Dictionary<string, object>>();
+                lock (apiWaits) apiWaits[token] = t;
+                Dictionary<string, object> ev = new Dictionary<string, object> { { "token", token }, { "method", method }, { "target", target }, { "contentType", ct } };
+                if (len > 0) { if (ct.StartsWith("application/json") || ct.StartsWith("text/")) ev["text"] = Encoding.UTF8.GetString(body); else ev["b64"] = Convert.ToBase64String(body); }
+                Event("api", ev);
+                if (!t.Task.Wait(300000))
+                {
+                    lock (apiWaits) apiWaits.Remove(token);
+                    status = ApiError(ns, 504, "OpenSig did not answer within 5 minutes."); return;
+                }
+                Dictionary<string, object> r = t.Task.Result;
+                status = I(r, "status", 200);
+                string type = S(r, "contentType"); if (type.Length == 0) type = "application/json; charset=utf-8";
+                byte[] res = r.ContainsKey("b64") && r["b64"] != null ? Convert.FromBase64String(S(r, "b64")) : Encoding.UTF8.GetBytes(S(r, "text"));
+                ApiSend(ns, status, type, res, method == "HEAD");
+                try { c.Client.Shutdown(SocketShutdown.Send); } catch (Exception) { }
+            }
+        }
+        catch (Exception ex) { Log("api: " + method + " " + target + ": " + ex.Message); }
+        finally { if (status >= 400) Log("api: " + method + " " + target + " -> " + status); }
+    }
+
     void CloseAllIo()
     {
+        ApiStop();
         foreach (UdpClient u in udp.Values) try { u.Close(); } catch (Exception) { }
         foreach (TcpListener l in tcpServers.Values) try { l.Stop(); } catch (Exception) { }
         foreach (TcpClient c in tcpClients.Values) try { c.Close(); } catch (Exception) { }

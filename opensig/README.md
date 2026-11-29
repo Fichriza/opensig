@@ -33,7 +33,8 @@ Windows. On first start it unpacks itself to `%LOCALAPPDATA%\OpenSig`. The deskt
 - writing to folders: data logging, instrument value logs, alarm actions, batch processing,
 - UDP/TCP network receiver/sender and serial input/output,
 - EMF picture export, launching a program on an instrument alarm (asks once per program and session),
-- command-line automation (see below). `host.log` in `%LOCALAPPDATA%\OpenSig` records automation calls and errors.
+- command-line automation (see below). `host.log` in `%LOCALAPPDATA%\OpenSig` records automation calls and errors,
+- a local HTTP API for programs on the same PC (see below).
 
 Set `OPENSIG_DEVTOOLS=1` before starting to enable the developer tools. Rebuild after changing anything in `opensig/`:
 
@@ -84,6 +85,24 @@ OpenSig.exe -loadsws "C:\test\daq_rms.osw" "C:\data\input.wav"
 -recstop -playnotone -playwithtone -playfast -playinloop -playstop -zoomin -zoomout -getvalue -saveascii -savewav16
 -savewav32 -savebitmap -savesignalmetrics -extractvaluestocsv -waitms -help`. File ▸ Batch file processing script
 generator writes a `.bat` file built on these commands.
+
+### HTTP API
+
+System control ▸ HTTP API… (or `OpenSig.exe -apistart [port]` for one session) makes `OpenSig.exe` answer HTTP
+requests on `http://127.0.0.1:8790/api` (and `localhost`): JSON in and out, one request at a time. The host
+(`ApiServe`/`ApiConnection` in `desktop/Program.cs`) listens on the loopback addresses only, refuses requests that carry
+an `Origin` header or a `Host` other than this PC (web pages, DNS rebinding) and passes the rest to the page;
+`opensig/js/api.js` answers them with the same functions as the menus and waits for the linked windows to be recomputed.
+
+```bash
+curl http://127.0.0.1:8790/api/values
+```
+
+`GET /api/windows`, `/api/windows/W3`, `/api/windows/W3/data` (`?format=csv|wav`, `?part=visible`), `/value`, `/image`,
+`/api/values`, `/api/analyses`, `/api/workspace`; `POST /api/signals` (JSON samples, WAV, or `"stream"` for a live
+window fed by `POST /api/windows/W5/samples`), `/api/windows/W1/analyses`, `/api/calculations`, `/api/command` (any
+command-line command); `PUT /api/windows/W1/data` and `/api/workspace`; `PATCH` and `DELETE /api/windows/W3`. Help ▸
+HTTP API has the reference and Python and PowerShell examples. The Mac app has no HTTP API (nor command-line automation).
 
 ## Features
 

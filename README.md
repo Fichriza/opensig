@@ -58,6 +58,8 @@ Windows desktop app – the window and taskbar icon.*
   connect windows by dragging between their ports, add analyses and calculation nodes (a formula over any number of
   wired-in windows), zoom, fold branches, see live pictures –
   and Window ▸ Organize lays the windows out by signal – automatically, if you like.
+- **HTTP API** (Windows desktop app) – Python, MATLAB, LabVIEW, PowerShell or curl on the same PC can read windows,
+  signals and instrument values, send signals, add analyses and run commands over `http://127.0.0.1:8790/api`.
 - **Spectral analysis** – FFT / PSD with 15 window functions, zero padding, segment and complex averaging, smoothing,
   dB / dBFS, Siegel's test, A / C weighting; octave and 1/3 – 1/12 octave bands; spectrograms and time-FFT meshes
   with 3D cursors and slices.

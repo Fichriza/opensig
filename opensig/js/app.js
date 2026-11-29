@@ -1325,7 +1325,7 @@
   }
   function initTabs() { if (!curTab) selectTab(addTab()); }
 
-  root.APP = { S, Win, createWindow, derive, closeWindow, activate, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, recompute, requestRender, visibleData,
+  root.APP = { S, Win, createWindow, derive, closeWindow, activate, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
     setViewX, resetView, zoom, pan, fitX, extentX, arrange, organizeSoon, toggleMax, openSignal, openXY, copyVisible, replaceSourceData,
     playSound, playSilent, stopPlayback, startAcquisition, stopAcquisition, restartAcquisition, resetAcquisition, afterData, emit, serialize, loadWorkspace, toolFromWindow, applyTool,
     saveSettings, applyTheme, readTheme, isDark, toggleDark, setWindowStyle, WINDOW_STYLES, valueAt, related, peaksOf, setPeaks, onChange: f => S.listeners.add(f), DEFAULT_SETTINGS, isOpen,
