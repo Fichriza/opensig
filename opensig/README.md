@@ -72,6 +72,16 @@ The version shown in Settings ▸ Apps defaults to `1.<yy>.<MMdd>` of the build 
 installer is not code-signed, so Windows SmartScreen may show "Windows protected your PC" on the first run: click
 *More info* ▸ *Run anyway*, or sign `OpenSig-Setup.exe` with your own certificate before handing it out.
 
+### Mac source zip
+
+`desktop/dist/OpenSig-mac-source.zip` is the Mac download: `mac/` and `opensig/` of a commit (without the tests) under
+`OpenSig-mac/`, built into `OpenSig.app` on the Mac (`mac/README.md`). It takes the files from git, not from the working
+tree, so commit first; the same commit always gives the same zip:
+
+```bash
+python desktop/build-mac-zip.py
+```
+
 ### Command-line automation
 
 The switches follow the original's automation commands; one command per call, talking to the running instance
