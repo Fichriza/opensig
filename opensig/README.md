@@ -183,7 +183,16 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
     reference channel) or the mode shape from Frequency Domain Decomposition (singular values of the Welch
     cross-spectral matrix, prominence-picked peaks, first singular vector). Dwell, a still 0° / 180° display, or a
     frequency sweep; step back / forward while paused; recording to WebM/MP4 (MediaRecorder); a colour legend for
-    the deflection; unmeasured nodes can follow their neighbours.
+    the deflection.
+  - Static tab – static nodes and unmeasured nodes (`GEOMATH.fillUnmeasured`): static nodes (supports) hold still in
+    X, Y and/or Z (right-click a node, + Selected node, or Add… with numbers and ranges; a support triangle in the
+    view). Unmeasured nodes (on by default) take, per direction, the smoothest motion through the measured and static
+    nodes: the minimum of Σ cᵢ (xᵢ − weighted mean of the neighbours)² over the lines and surface edges (weights
+    1/length, cᵢ = 1/hᵢ³, line ends nearly free), a natural cubic spline along a line; clamped to the range of the
+    known motion; parts without a known node and directions measured nowhere stay still. Reverse Cuthill–McKee order
+    and an envelope Cholesky factorisation are set up once per model and set of known nodes (≈ 20 ms for the
+    1514-node MIDAS bridge model) and solved per frame (≈ 1 ms); too large a model falls back to warm-started
+    neighbour means. Static nodes are kept in workspaces and .osgeo files, by renumbering and merging.
   - Deflection from acceleration: an animation mode and a Deflection tab. Every channel is integrated twice
     (`DSP.toMotion` / `DSP.integrate`: trend removed, ends tapered, ÷ (j2πf)² with a zero-phase 4th-order Butterworth
     high-pass, 0.5 Hz by default, and an optional low-pass; units m/s², g, mg, mm/s², cm/s²/Gal or velocity) to mm; the
@@ -191,9 +200,19 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
     deflection, its time (click to show it), peak-to-peak and RMS, Largest jumps to the overall maximum (switching
     setup), Copy gives a table and Windows opens linked displacement windows (Signal tools ▸ Integrate…, op
     `integrate`). Slow (quasi-static) deflection below the high-pass is not recoverable from accelerometers.
-  - Files: Save… writes an OpenSig geometry (.osgeo: JSON with nodes, lines, surfaces, cylinder axis and, optionally,
+  - Files: Save… writes an OpenSig geometry (.osgeo: JSON with nodes, lines, surfaces, static nodes, cylinder axis and, optionally,
     the sensor layout by channel name – reopening connects open signal windows with the same names) or a universal
-    file (.unv); Open… reads .osgeo and .uff/.unv (replace or add). `.osgeo` files also open from File ▸ Open and by
+    file (.unv); Open… reads .osgeo and .uff/.unv (replace or add).
+  - MIDAS Civil / Civil NX models (Open…, File ▸ Open, drag and drop): `.mct` text (`GEOMATH.parseMct`: *UNIT, *NODE,
+    *ELEMENT, *GROUP with `to`/`by` ranges and `\` continuation lines; *CONSTRAINT supports → static nodes, *ELASTICLINK
+    and *RIGIDLINK → lines) and `.mcb` binary (`GEOMATH.parseMcb`: "MCVL"
+    segments with a HEAD directory of tag, first, last, words; NODE records of node number + X, Y, Z doubles, ELEM
+    records with type code and node numbers from word 13, GRUP/GRUN/GRUE structure groups; each table found where its
+    records fit, past the gaps between tables, and checked against the element and group counts). The dialog takes the
+    whole model or ticked structure groups; frame elements become lines, plates surfaces, solids their outer faces;
+    coordinates are converted to metres (the .mcb length unit is guessed from the model size and shown to check).
+    Checked on 50 MIDAS files from Civil 2009 to Civil NX 2026: .mct and .mcb of the same model give identical nodes,
+    elements and groups. Large models: node numbers hidden above 300 nodes, tables show 300 rows until Show all. `.osgeo` files also open from File ▸ Open and by
     drag and drop. `GEOMATH.writeGeometryFile` / `parseGeometryFile` hold the format.
   - Modes tab: natural frequency and damping ratio of each FDD peak by Enhanced FDD (the bell of bins whose first
     singular vector has MAC ≥ 0.8 with the peak's → inverse FFT → correlation function, corrected for the Hann window

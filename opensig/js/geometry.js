@@ -9,7 +9,9 @@
    step back / forward, a static 0° / 180° display, a frequency sweep and recording the animation as a video.
    The editor: Nodes (generators: grid, rectangle outline, box, circle, cylinder, truncated cone, beam; paste; UFF/UNV
    import and export; renumbering), Lines, Surfaces, DOFs (±X/Y/Z or ±R/T/A on a cylinder, reference channels,
-   auto-assign) and FDD. The channel windows are the node's parents, so it follows zoom and playback.
+   auto-assign), Static (static nodes – supports that hold still in X, Y and / or Z – and whether the unmeasured nodes
+   move: the smoothest motion through the measured and static nodes, geomath.js fillUnmeasured) and FDD. The channel windows are the node's parents, so it follows zoom and playback. Open… also reads
+   MIDAS Civil models (.mct, .mcb: nodes, elements, structure groups).
    Math and file formats: geomath.js. */
 (function (root) {
   'use strict';
@@ -23,10 +25,11 @@
   const VIEWS = [['Iso', -35, 25], ['Top', 0, 90], ['Bottom', 0, -90], ['Front', 0, 0], ['Back', 180, 0], ['Left', 90, 0], ['Right', -90, 0]];
   const DIR_TITLES = { R: 'radial (outwards from the cylinder axis)', T: 'tangential (around the cylinder axis)', A: 'along the cylinder axis' };
   const DIR_COLOR = { X: '#d33', Y: '#2a2', Z: '#26d', R: '#e08a00', T: '#9b3fd1', A: '#0aa' };
+  const SUPPORT = '#8d6e63'; // static nodes
   const defaults = () => ({
-    nodes: [], lines: [], surfaces: [], dofs: [], cyl: null,
+    nodes: [], lines: [], surfaces: [], dofs: [], cyl: null, statics: [], // statics: [{node, dirs: 'XYZ' or a part}]
     anim: { mode: 'off', freq: 0, ref: 0, scale: 1, speed: 1, rate: 0.01, playing: true, style: 'dwell', sweep: [0, 0] },
-    show: { labels: true, undeformed: true, surfaces: true, arrows: true, interp: false, legend: true },
+    show: { labels: true, undeformed: true, surfaces: true, arrows: true, interp: true, legend: true }, // interp: unmeasured nodes move
     edit: { snap: 0, side: 420 },
     fdd: { nseg: 8 }, view: { yaw: -35, pitch: 25, zoom: 1, panX: 0, panY: 0 },
     efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null,
@@ -152,7 +155,7 @@
       for (let c = 0; c < 3; c++) { u[c] += val[k] * e[c]; if (Math.abs(e[c]) > 0.3) m[c] = true; }
       disp.set(d.node, u); meas.set(d.node, m);
     });
-    if (p.show.interp) GM.fillUnmeasured(p, disp, meas);
+    if (p.show.interp) GM.fillUnmeasured(p, disp, meas, { statics: p.statics, cache: v.motion || (v.motion = {}) });
     disp.fixed = a.mode === 'defl'; // drawn to one scale for the whole record, not stretched frame by frame
     return disp;
   }
@@ -372,9 +375,24 @@
     }
     // nodes and labels
     ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    const many = p.nodes.length > 300; // a large model (an FE mesh): small, light dots, so the lines and surfaces show
+    // static nodes: a support under the node – filled when it holds still in X, Y and Z, else open with its directions
+    if (p.statics.length) {
+      const sz = many ? 4 : 6, base = sz * 1.6;
+      ctx.lineWidth = 1.2; ctx.strokeStyle = ctx.fillStyle = SUPPORT; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      GM.staticMap(p.statics).forEach((f, id) => {
+        const q = pos.get(id); if (!q) return;
+        const all = f[0] && f[1] && f[2];
+        ctx.beginPath(); ctx.moveTo(q.sx, q.sy); ctx.lineTo(q.sx - sz, q.sy + base); ctx.lineTo(q.sx + sz, q.sy + base); ctx.closePath();
+        if (all) ctx.fill(); else ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(q.sx - sz * 1.4, q.sy + base + 2.5); ctx.lineTo(q.sx + sz * 1.4, q.sy + base + 2.5); ctx.stroke();
+        if (!all && !many) ctx.fillText(GM.STATIC_DIRS.filter((c, k) => f[k]).join(''), q.sx, q.sy + base + 4);
+      });
+      ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    }
     for (const n of p.nodes) {
       const q = pos.get(n.id), on = v.sel === n.id || v.lineFrom === n.id || v.surfPick.includes(n.id);
-      ctx.fillStyle = on ? '#1883d7' : ink; ctx.beginPath(); ctx.arc(q.sx, q.sy, on ? 4.5 : 2.6, 0, 7); ctx.fill();
+      ctx.fillStyle = on ? '#1883d7' : many ? muted : ink; ctx.beginPath(); ctx.arc(q.sx, q.sy, on ? 4.5 : many ? 1.1 : 2.6, 0, 7); ctx.fill();
       if (p.show.labels) { ctx.fillStyle = on ? '#1883d7' : muted; ctx.fillText(n.name ? `${n.id} ${n.name}` : String(n.id), q.sx + 4, q.sy - 2); }
       v.screen.set(n.id, q);
     }
@@ -475,6 +493,7 @@
     if (!w.op.params || !w.op.params.nodes) w.op.params = Object.assign(defaults(), w.op.params || {});
     const p = P(w); for (const k of ['anim', 'show', 'fdd', 'view', 'edit', 'efdd', 'defl']) p[k] = Object.assign(defaults()[k], p[k] || {});
     if (!Array.isArray(p.modes)) p.modes = [];
+    if (!Array.isArray(p.statics)) p.statics = [];
     v = { w, tab: 'nodes', sel: null, lineFrom: null, surfPick: [], tool: 'select', theta: 0, idx: 0, modeSel: 0 };
     v.root = h('div', { class: 'geo' });
     v.root.innerHTML = `<div class="geo-main"><div class="geo-bar"></div><div class="geo-bar geo-bar2"></div><div class="geo-view" tabindex="0"><canvas></canvas><div class="geo-info"></div></div></div>
@@ -581,10 +600,10 @@
     const viewBtn = (name, yaw, pitch) => barBtn(name, name + ' view', () => { Object.assign(p.view, { yaw, pitch, zoom: 1, panX: 0, panY: 0 }); draw(w, v); });
     VIEWS.forEach(([n, y, pt]) => v.bar2.append(viewBtn(n, y, pt)));
     const showBtn = h('button', { class: 'geo-btn', title: 'Display options' }, 'Show ▾');
-    showBtn.onclick = e => { e.stopPropagation(); UI.popupMenu([['labels', 'Node numbers'], ['undeformed', 'Undeformed model'], ['surfaces', 'Surfaces'], ['arrows', 'DOF arrows'], ['legend', 'Colour legend'], ['interp', 'Move unmeasured nodes with their neighbours']]
+    showBtn.onclick = e => { e.stopPropagation(); UI.popupMenu([['labels', 'Node numbers'], ['undeformed', 'Undeformed model'], ['surfaces', 'Surfaces'], ['arrows', 'DOF arrows'], ['legend', 'Colour legend'], ['interp', 'Move unmeasured nodes with the measured ones']]
       .map(([k, l]) => ({ label: l, checked: () => !!p.show[k], run: () => { p.show[k] = !p.show[k]; draw(w, v); } })), showBtn); };
     const sideBtn = barBtn(v.root.classList.contains('geo-noside') ? 'Editor ◂' : 'Editor ▸', 'Show or hide the editor', () => { v.root.classList.toggle('geo-noside'); buildBar(w, v); draw(w, v); });
-    v.bar2.append(showBtn, barBtn('Open…', 'Open a geometry: OpenSig geometry (.osgeo) or universal file (.uff, .unv)', () => openGeometry(w)),
+    v.bar2.append(showBtn, barBtn('Open…', 'Open a geometry: OpenSig geometry (.osgeo), universal file (.uff, .unv) or MIDAS Civil model (.mct, .mcb)', () => openGeometry(w)),
       barBtn('Save…', 'Save the geometry (nodes, lines, surfaces) as an OpenSig geometry (.osgeo) or universal file (.unv)', () => saveGeometry(w)));
     if (!v.running) v.bar2.append(sideBtn);
   }
@@ -637,7 +656,9 @@
     view.addEventListener('contextmenu', e => { // right-click on a node: its own menu (elsewhere: the window menu)
       const m = at(e), hit = nearest(v, m.x, m.y); if (hit == null) return;
       e.preventDefault(); e.stopPropagation(); v.sel = hit; draw(w, v); if (v.tab === 'nodes') refreshSide(w, v);
-      UI.popupMenu([{ label: `Rename node ${hit}…`, key: 'F2', run: () => renameDialog(w, v, hit) }, { label: `Delete node ${hit}`, key: 'Del', run: () => removeNode(w, v, hit) }], null, e.clientX, e.clientY);
+      const isStatic = P(w).statics.some(x => x.node === hit);
+      UI.popupMenu([{ label: `Rename node ${hit}…`, key: 'F2', run: () => renameDialog(w, v, hit) }, { label: `Delete node ${hit}`, key: 'Del', run: () => removeNode(w, v, hit) }, '-',
+        { label: 'Static node – holds still', checked: () => isStatic, run: () => { if (isStatic) freeStatic(w, v, [hit]); else setStatic(w, v, [hit], 'XYZ'); } }], null, e.clientX, e.clientY);
     });
     view.addEventListener('keydown', e => {
       if (e.key === 'Escape') { if (v.tool !== 'select' && v.lineFrom == null && !v.surfPick.length) setTool(w, v, 'select'); else { v.lineFrom = null; v.surfPick = []; draw(w, v); } }
@@ -678,18 +699,39 @@
     p.lines = p.lines.filter(l => !l.includes(id));
     p.surfaces = p.surfaces.filter(f => !f.includes(id));
     p.dofs.forEach(d => { if (d.node === id) d.node = null; });
+    p.statics = p.statics.filter(x => x.node !== id);
     if (v.sel === id) v.sel = null;
     refreshSide(w, v); changed(w, v);
   }
 
   /* ---------- editor tabs ---------- */
-  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['fdd', 'FDD'], ['modes', 'Modes'], ['defl', 'Deflection']];
+  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['static', 'Static'], ['fdd', 'FDD'], ['modes', 'Modes'], ['defl', 'Deflection']];
   function buildTabs(w, v) {
     const tabs = v.root.querySelector('.geo-tabs');
     tabs.replaceChildren(...TABS.map(([k, l]) => { const b = h('button', { class: 'geo-tab' + (v.tab === k ? ' on' : '') }, l); b.onclick = () => { v.tab = k; buildTabs(w, v); refreshSide(w, v); }; return b; }));
   }
   const dofName = d => { const x = d.win != null && S.wins.get(d.win); return `${d.dir || '?'}@${d.node ?? '?'} ${x ? x.label : '(missing)'}`; };
   const nodeOpts = (p, val) => [h('option', { value: '' }, '–'), ...p.nodes.map(n => { const o = h('option', { value: n.id }, n.name ? `${n.id} ${n.name}` : String(n.id)); if (n.id === val) o.selected = true; return o; })];
+  // a cell for a node reference: a list of the nodes, or – with hundreds of them – a number field; set(null) clears it
+  function nodeCell(w, p, val, set) {
+    if (p.nodes.length <= 200) { const s = h('select', { class: 'geo-cell' }, ...nodeOpts(p, val)); s.onchange = () => set(s.value === '' ? null : +s.value); return s; }
+    const i = h('input', { class: 'geo-cell', type: 'number', step: 1, value: val ?? '', placeholder: '–', title: 'Node number' });
+    i.onchange = () => {
+      if (i.value === '') return set(null);
+      const id = Math.round(+i.value);
+      if (!p.nodes.some(n => n.id === id)) { toast('There is no node ' + i.value, 'err'); i.value = val ?? ''; return; }
+      val = id; set(id);
+    };
+    i.addEventListener('keydown', e => e.stopPropagation());
+    return i;
+  }
+  const ROWS = 300; // longer tables show this many rows until "Show all"
+  const shown = (v, n) => v.showAll && v.showAll[v.tab] ? n : Math.min(n, ROWS);
+  function moreRows(w, v, n) {
+    if (shown(v, n) >= n) return null;
+    const b = btn('Show all', () => { v.showAll = Object.assign(v.showAll || {}, { [v.tab]: true }); refreshSide(w, v); }, 'Show every row (slow for thousands)');
+    return h('div', { class: 'geo-tools' }, h('span', { class: 'geo-hint' }, `Showing ${ROWS} of ${n} rows.`), b);
+  }
   const setName = (n, t) => { const s = String(t || '').trim(); if (s) n.name = s.slice(0, 40); else delete n.name; };
   const btn = (label, run, title) => { const b = h('button', { class: 'geo-btn', title: title || '' }, label); b.onclick = e => UI.guard(run)(e); return b; };
   function table(heads, rows, widths) { // widths: fixed column widths ('64px'; null = the rest)
@@ -714,8 +756,8 @@
         btn('Rename…', () => renameDialog(w, v, v.sel), 'Change the number or the name of the selected node (or double-click it in the view, right-click it, or press F2)'),
         btn('Renumber…', () => renumberDialog(w, v), 'New node numbers from a start value with an increment'),
         btn('Paste…', () => pasteNodes(w, v), 'Paste "node, x, y, z" lines from a spreadsheet'),
-        btn('Clear', async () => { if (await UI.confirmBox('Clear geometry', 'Remove all nodes, lines and surfaces? The DOF assignments stay without nodes.')) { p.nodes = []; p.lines = []; p.surfaces = []; p.dofs.forEach(d => { d.node = null; }); refreshSide(w, v); changed(w, v); } })));
-      const rows = p.nodes.map(n => {
+        btn('Clear', async () => { if (await UI.confirmBox('Clear geometry', 'Remove all nodes, lines and surfaces? The DOF assignments stay without nodes.')) { p.nodes = []; p.lines = []; p.surfaces = []; p.statics = []; p.dofs.forEach(d => { d.node = null; }); refreshSide(w, v); changed(w, v); } })));
+      const rows = p.nodes.slice(0, shown(v, p.nodes.length)).map(n => {
         const idIn = numIn(n.id, x => { x = Math.round(x); if (p.nodes.some(m => m.id === x)) { toast('Node ' + x + ' exists already', 'err'); refreshSide(w, v); return; } renameNode(p, n.id, x); if (v.sel === n.id) v.sel = x; refreshSide(w, v); changed(w, v); });
         const del = h('button', { class: 'geo-x', title: 'Delete the node with its lines and surfaces' }, '×'); del.onclick = () => removeNode(w, v, n.id);
         const nameIn = h('input', { class: 'geo-cell geo-wide', type: 'text', value: n.name || '', placeholder: '–', title: 'Name of the node, shown next to its number' });
@@ -728,18 +770,21 @@
         if (id === v.sel) { tr.classList.add('on'); requestAnimationFrame(() => tr.scrollIntoView({ block: 'nearest' })); }
         tr.addEventListener('focusin', () => { if (v.sel === id) return; v.sel = id; t.querySelectorAll('tr.on').forEach(x => x.classList.remove('on')); tr.classList.add('on'); draw(w, v); }); // editing a row selects its node
       });
-      pane.append(t);
+      pane.append(t); const more = moreRows(w, v, p.nodes.length); if (more) pane.append(more);
     } else if (v.tab === 'lines') {
       pane.append(h('div', { class: 'geo-tools' }, btn('+ Line', () => { if (p.nodes.length < 2) throw new Error('Add at least two nodes first'); p.lines.push([p.nodes[0].id, p.nodes[1].id]); refreshSide(w, v); changed(w, v); }),
         h('span', { class: 'geo-hint' }, 'or the "Draw lines" tool in the view')));
-      pane.append(table(['From', 'To', ''], p.lines.map((l, k) => [...[0, 1].map(j => { const s = h('select', { class: 'geo-cell' }, ...nodeOpts(p, l[j])); s.onchange = () => { l[j] = s.value === '' ? null : +s.value; changed(w, v); }; return s; }),
+      pane.append(table(['From', 'To', ''], p.lines.slice(0, shown(v, p.lines.length)).map((l, k) => [...[0, 1].map(j => nodeCell(w, p, l[j], x => { l[j] = x; changed(w, v); })),
         (() => { const d = h('button', { class: 'geo-x' }, '×'); d.onclick = () => { p.lines.splice(k, 1); refreshSide(w, v); changed(w, v); }; return d; })()])));
+      const more = moreRows(w, v, p.lines.length); if (more) pane.append(more);
     } else if (v.tab === 'surfaces') {
       pane.append(h('div', { class: 'geo-tools' }, btn('+ Surface', () => { if (p.nodes.length < 3) throw new Error('Add at least three nodes first'); p.surfaces.push(p.nodes.slice(0, 3).map(n => n.id)); refreshSide(w, v); changed(w, v); }),
         h('span', { class: 'geo-hint' }, 'or the "Draw surfaces" tool: click 3 or 4 nodes around a face')));
-      pane.append(table(['1', '2', '3', '4', ''], p.surfaces.map((f, k) => [...[0, 1, 2, 3].map(j => { const s = h('select', { class: 'geo-cell' }, ...nodeOpts(p, f[j])); s.onchange = () => { if (s.value === '') f.splice(j, 1); else f[j] = +s.value; changed(w, v); }; return s; }),
+      pane.append(table(['1', '2', '3', '4', ''], p.surfaces.slice(0, shown(v, p.surfaces.length)).map((f, k) => [...[0, 1, 2, 3].map(j => nodeCell(w, p, f[j], x => { if (x == null) f.splice(j, 1); else f[j] = x; changed(w, v); })),
         (() => { const d = h('button', { class: 'geo-x' }, '×'); d.onclick = () => { p.surfaces.splice(k, 1); refreshSide(w, v); changed(w, v); }; return d; })()])));
+      const more = moreRows(w, v, p.surfaces.length); if (more) pane.append(more);
     } else if (v.tab === 'dofs') dofPane(w, v);
+    else if (v.tab === 'static') staticPane(w, v);
     else if (v.tab === 'fdd') fddPane(w, v);
     else if (v.tab === 'modes') modesPane(w, v);
     else if (v.tab === 'defl') deflPane(w, v);
@@ -751,6 +796,7 @@
     p.lines.forEach(l => l.forEach((x, k) => { if (x === from) l[k] = to; }));
     p.surfaces.forEach(f => f.forEach((x, k) => { if (x === from) f[k] = to; }));
     p.dofs.forEach(d => { if (d.node === from) d.node = to; });
+    (p.statics || []).forEach(x => { if (x.node === from) x.node = to; });
   }
   async function renameDialog(w, v, id) {
     const p = P(w), n = p.nodes.find(q => q.id === id);
@@ -788,7 +834,7 @@
     pane.append(table(['Channel', 'Setup', 'Node', 'Dir.', 'Ref', ''], p.dofs.map((d, k) => {
       const cw = S.wins.get(d.win), ch = h('select', { class: 'geo-cell geo-wide', title: cw ? `${cw.label} ${cw.title}` : 'W' + d.win + ' (missing)' }, ...(sigs.some(s => s.id === d.win) ? [] : [h('option', { value: d.win }, 'W' + d.win + ' (missing)')]), ...sigs.map(s => { const o = h('option', { value: s.id }, `${s.label} ${s.title}`); if (s.id === d.win) o.selected = true; return o; }));
       ch.onchange = () => { d.win = +ch.value; syncParents(w, v); };
-      const nd = h('select', { class: 'geo-cell' }, ...nodeOpts(p, d.node)); nd.onchange = () => { d.node = nd.value === '' ? null : +nd.value; changed(w, v); };
+      const nd = nodeCell(w, p, d.node, x => { d.node = x; changed(w, v); });
       const dr = h('select', { class: 'geo-cell', title: 'R, T, A: radial, tangential, axial on the cylinder axis' }, ...dirOpts(d.dir)); dr.onchange = () => { d.dir = dr.value; changed(w, v); };
       const rf = h('input', { type: 'checkbox', title: 'Reference channel: the phase reference of the ODS' }); rf.checked = !!d.ref;
       rf.onchange = () => { d.ref = rf.checked; if (d.ref) p.anim.ref = k; buildBar(w, v); changed(w, v); };
@@ -872,6 +918,83 @@
     w.parents = ids; ids.forEach(id => S.wins.get(id).children.add(w.id));
     w.frozen = false; w.formerParents = null; w.updateTitle();
     refreshSide(w, v); buildBar(w, v); APP.queueCompute(w); APP.emit();
+  }
+
+  /* ---------- static nodes and the motion of the unmeasured nodes ---------- */
+  function staticPane(w, v) {
+    const p = P(w), pane = v.pane;
+    const mv = h('input', { type: 'checkbox' }); mv.checked = !!p.show.interp;
+    mv.onchange = () => { p.show.interp = mv.checked; refreshSide(w, v); changed(w, v); };
+    pane.append(h('label', { class: 'geo-check' }, mv, 'Move unmeasured nodes with the measured ones'),
+      h('p', { class: 'geo-hint' }, p.show.interp
+        ? 'A node without a sensor takes the smoothest motion through the measured nodes, along the lines and surface edges – between two sensors on a beam a smooth curve. Static nodes hold still. A part of the model with no sensor stays still, and no node moves more than the largest measured motion.'
+        : 'Nodes without a sensor stay still, so static nodes change nothing. Tick the box to move the unmeasured nodes.'));
+    pane.append(h('div', { class: 'geo-tools' },
+      btn('+ Selected node', () => { if (v.sel == null) throw new Error('Click a node in the view first – or right-click it there: Static node'); setStatic(w, v, [v.sel], 'XYZ'); }, 'Make the node selected in the view static in X, Y and Z'),
+      btn('Add…', () => staticDialog(w, v), 'Several nodes at once, with the directions they hold'),
+      btn('Clear', async () => { if (p.statics.length && await UI.confirmBox('Clear static nodes', `Free all ${p.statics.length} static nodes?`)) freeStatic(w, v, p.statics.map(x => x.node)); })));
+    if (!p.statics.length) { pane.append(h('p', { class: 'geo-hint' }, 'No static nodes yet. Make the supports static – bearings, abutments, the foot of a pier: right-click a node in the view, or use + Selected node or Add….')); return; }
+    const named = p.nodes.some(n => n.name), byId = new Map(p.nodes.map(n => [n.id, n]));
+    const rows = p.statics.slice(0, shown(v, p.statics.length)).map((x, k) => {
+      const nd = nodeCell(w, p, x.node, id => {
+        if (id == null) { p.statics.splice(k, 1); refreshSide(w, v); changed(w, v); return; }
+        if (p.statics.some((y, j) => j !== k && y.node === id)) { toast(`Node ${id} is static already`, 'err'); refreshSide(w, v); return; }
+        x.node = id; refreshSide(w, v); changed(w, v);
+      });
+      const box = c => {
+        const b = h('input', { type: 'checkbox', title: `Holds still in ${c}` }); b.checked = x.dirs.includes(c);
+        b.onchange = () => { const d = GM.STATIC_DIRS.filter(q => q === c ? b.checked : x.dirs.includes(q)).join(''); if (d) x.dirs = d; else p.statics.splice(k, 1); refreshSide(w, v); changed(w, v); };
+        return b;
+      };
+      const del = h('button', { class: 'geo-x', title: 'Not static any more' }, '×'); del.onclick = () => freeStatic(w, v, [x.node]);
+      return [nd, ...(named ? [h('span', { class: 'geo-name' }, (byId.get(x.node) || {}).name || '')] : []), ...GM.STATIC_DIRS.map(box), del];
+    });
+    const t = table(['Node', ...(named ? ['Name'] : []), 'X', 'Y', 'Z', ''], rows, [named ? '80px' : null, ...(named ? [null] : []), '30px', '30px', '30px', '24px']);
+    [...t.querySelectorAll('tr')].slice(1).forEach((tr, k) => { if (p.statics[k].node === v.sel) tr.classList.add('on'); });
+    pane.append(t); const more = moreRows(w, v, p.statics.length); if (more) pane.append(more);
+    const sensed = new Set(p.dofs.filter(d => d.node != null).map(d => d.node)), both = p.statics.filter(x => sensed.has(x.node)).map(x => x.node);
+    if (both.length) pane.append(h('p', { class: 'geo-hint' }, `${both.length > 1 ? 'Nodes' : 'Node'} ${both.slice(0, 8).join(', ')}${both.length > 8 ? ' …' : ''} ${both.length > 1 ? 'have sensors' : 'has a sensor'}: the measured directions move as measured, the others hold still.`));
+  }
+  // nodes ids become static in dirs (an existing static node takes the new directions)
+  function setStatic(w, v, ids, dirs) {
+    const p = P(w), known = new Set(p.nodes.map(n => n.id));
+    ids = [...new Set(ids)].filter(id => known.has(id));
+    if (!ids.length) throw new Error('No such node');
+    for (const id of ids) { const x = p.statics.find(y => y.node === id); if (x) x.dirs = dirs; else p.statics.push({ node: id, dirs }); }
+    const was = p.show.interp; p.show.interp = true;
+    refreshSide(w, v); changed(w, v);
+    toast(`${ids.length > 1 ? ids.length + ' nodes' : 'Node ' + ids[0]} static in ${dirs.split('').join(', ')}` + (was ? '' : ' · unmeasured nodes now move with the measured ones (Static tab)'));
+  }
+  function freeStatic(w, v, ids) {
+    const p = P(w), set = new Set(ids); p.statics = p.statics.filter(x => !set.has(x.node));
+    refreshSide(w, v); changed(w, v);
+  }
+  // "1 7 11", "21-24", "21to24", "1to21by10" → node numbers
+  function nodeList(text) {
+    const out = [];
+    for (const t of String(text || '').split(/[\s,;]+/).filter(Boolean)) {
+      const m = /^(-?\d+)(?:(?:-|to)(-?\d+)(?:by(\d+))?)?$/i.exec(t); if (!m) throw new Error(`"${t}" is not a node number or range`);
+      const a = +m[1], z = m[2] != null ? +m[2] : a, by = m[3] ? Math.max(1, +m[3]) : 1;
+      for (let i = Math.min(a, z); i <= Math.max(a, z) && out.length < 1e6; i += by) out.push(i);
+    }
+    return out;
+  }
+  async function staticDialog(w, v) {
+    const p = P(w); if (!p.nodes.length) throw new Error('Make the geometry first');
+    const known = new Set(p.nodes.map(n => n.id));
+    const check = x => {
+      let ids; try { ids = nodeList(x.nodes); } catch (e) { return e.message; }
+      if (!ids.length) return 'Enter the node numbers';
+      const miss = ids.filter(id => !known.has(id)); if (miss.length) return `There is no node ${miss.slice(0, 5).join(', ')}${miss.length > 5 ? ' …' : ''}`;
+      return !(x.x || x.y || x.z) ? 'Choose at least one direction' : null;
+    };
+    const r = await dialog({ title: 'Static nodes', intro: 'Static nodes hold still in the directions ticked – supports such as bearings, abutments and the foot of a pier. The unmeasured nodes around them move with the measured ones.', fields: [
+      { key: 'nodes', label: 'Nodes', type: 'text', value: v.sel != null ? String(v.sel) : '', hint: 'numbers and ranges, e.g. 1 7 21-24 (or 21to24)' },
+      { type: 'section', label: 'Holds still in' },
+      { key: 'x', label: 'X', type: 'check', value: true }, { key: 'y', label: 'Y', type: 'check', value: true }, { key: 'z', label: 'Z', type: 'check', value: true }],
+      validate: check, ok: 'Add' });
+    if (!r) return;
+    setStatic(w, v, nodeList(r.nodes), GM.STATIC_DIRS.filter(c => r[c.toLowerCase()]).join(''));
   }
 
   /* ---------- FDD ---------- */
@@ -1242,9 +1365,9 @@
   /* ---------- geometry files: .osgeo (OpenSig, JSON) and universal files ---------- */
   async function saveGeometry(w) {
     const p = P(w); if (!p.nodes.length) throw new Error('There is no geometry to save yet');
-    const r = await dialog({ title: 'Save geometry', intro: `${p.nodes.length} nodes, ${p.lines.length} lines, ${p.surfaces.length} surfaces.`, fields: [
+    const r = await dialog({ title: 'Save geometry', intro: `${p.nodes.length} nodes, ${p.lines.length} lines, ${p.surfaces.length} surfaces${p.statics.length ? `, ${p.statics.length} static nodes` : ''}.`, fields: [
       { key: 'name', label: 'File name', type: 'text', value: UI.safeName(w.title) },
-      { key: 'format', label: 'Format', type: 'radio', options: [['osgeo', 'OpenSig geometry (.osgeo) – opens again here, with the cylinder axis'], ['unv', 'Universal file (.unv) – for other modal analysis programs']], value: 'osgeo' },
+      { key: 'format', label: 'Format', type: 'radio', options: [['osgeo', 'OpenSig geometry (.osgeo) – opens again here, with the static nodes and the cylinder axis'], ['unv', 'Universal file (.unv) – for other modal analysis programs']], value: 'osgeo' },
       { key: 'sensors', label: 'Include the sensor layout (channel names, nodes, directions, references)', type: 'check', value: p.dofs.length > 0, show: x => x.format === 'osgeo' }],
       validate: x => String(x.name || '').trim() ? null : 'Enter a file name', ok: 'Save' });
     if (!r) return;
@@ -1254,29 +1377,80 @@
     download(name + '.osgeo', GM.writeGeometryFile(p, { name: w.title, sensors }), 'application/json');
   }
   let openTarget = null;
-  function openGeometry(w) { openTarget = w || null; UI.pickFiles('.osgeo,.json,.uff,.unv,.uf', 'geometry'); }
+  function openGeometry(w) { openTarget = w || null; UI.pickFiles('.osgeo,.json,.uff,.unv,.uf,.mct,.mcb', 'geometry'); }
+  const isMidas = (name, head) => /\.(mct|mcb)$/i.test(name) || String.fromCharCode(...head.slice(0, 4)) === 'MCVL';
   async function openGeometryFile(w, file) {
-    const text = await file.text(), ext = (file.name.split('.').pop() || '').toLowerCase();
+    const buf = await file.arrayBuffer();
+    if (isMidas(file.name, new Uint8Array(buf, 0, Math.min(4, buf.byteLength)))) return importMidas(w, file, buf);
+    const text = new TextDecoder().decode(buf), ext = (file.name.split('.').pop() || '').toLowerCase();
     const json = ext === 'osgeo' || ext === 'json' || /^\s*\{/.test(text);
     const r = json ? GM.parseGeometryFile(text) : Object.assign(GM.parseUFF(text), { cyl: null, sensors: [] });
     const g = r.geometry;
     if (!g.nodes.length) throw new Error('No nodes in ' + file.name);
     if (!w) w = newGeometry(null, { title: (r.name || UI.baseName(file.name)), quiet: true });
-    const v = viewOf(w), p = P(w);
     let how = 'replace';
-    if (p.nodes.length) {
-      const q = await dialog({ title: 'Open geometry – ' + file.name, intro: `${g.nodes.length} nodes, ${g.lines.length} lines, ${g.surfaces.length} surfaces.`, fields: [
-        { key: 'how', label: 'The model', type: 'radio', options: [['replace', 'Replace the current model'], ['add', 'Add to the current model (nodes with the same number are replaced)']], value: 'replace' }], ok: 'Open' });
+    if (P(w).nodes.length) {
+      const q = await dialog({ title: 'Open geometry – ' + file.name, intro: `${g.nodes.length} nodes, ${g.lines.length} lines, ${g.surfaces.length} surfaces.`, fields: [HOW_FIELD], ok: 'Open' });
       if (!q) return; how = q.how;
     }
-    if (how === 'add') { Object.assign(p, GM.merge(p, g)); if (r.cyl && !p.cyl) p.cyl = r.cyl; }
-    else { p.nodes = g.nodes; p.lines = g.lines; p.surfaces = g.surfaces; p.cyl = r.cyl; }
-    const ids = new Set(p.nodes.map(n => n.id)); p.dofs.forEach(d => { if (d.node != null && !ids.has(d.node)) d.node = null; });
-    const matched = r.sensors.length ? applySensors(w, v, r.sensors) : 0;
-    v.sel = null; v.lockB = v.tool === 'select' ? null : bounds(p.nodes); Object.assign(p.view, { zoom: 1, panX: 0, panY: 0 });
-    refreshSide(w, v); buildBar(w, v); changed(w, v);
-    toast(`${file.name}: ${g.nodes.length} nodes, ${g.lines.length} lines, ${g.surfaces.length} surfaces` +
+    const matched = useGeometry(w, g, how, r.cyl, r.sensors);
+    toast(`${file.name}: ${g.nodes.length} nodes, ${g.lines.length} lines, ${g.surfaces.length} surfaces` + (g.statics && g.statics.length ? `, ${g.statics.length} static nodes` : '') +
       (r.sensors.length ? ` · channels found by name: ${matched} of ${r.sensors.length}` : '') + (r.skipped.length ? ` (skipped: ${r.skipped.slice(0, 3).join(', ')}${r.skipped.length > 3 ? ' …' : ''})` : ''));
+  }
+  const HOW_FIELD = { key: 'how', label: 'The model', type: 'radio', options: [['replace', 'Replace the current model'], ['add', 'Add to the current model (nodes with the same number are replaced)']], value: 'replace' };
+  // a geometry into window w (replace or add); the channels keep their nodes where those still exist
+  function useGeometry(w, g, how, cyl, sensors) {
+    const v = viewOf(w), p = P(w);
+    if (how === 'add') { Object.assign(p, GM.merge(p, g)); if (cyl && !p.cyl) p.cyl = cyl; }
+    else { p.nodes = g.nodes; p.lines = g.lines; p.surfaces = g.surfaces; p.statics = (g.statics || []).map(x => Object.assign({}, x)); p.cyl = cyl || null; }
+    const ids = new Set(p.nodes.map(n => n.id)); p.dofs.forEach(d => { if (d.node != null && !ids.has(d.node)) d.node = null; });
+    p.statics = p.statics.filter(x => ids.has(x.node));
+    const matched = sensors && sensors.length ? applySensors(w, v, sensors) : 0;
+    v.sel = null; v.showAll = null; v.lockB = v.tool === 'select' ? null : bounds(p.nodes); Object.assign(p.view, { zoom: 1, panX: 0, panY: 0 });
+    refreshSide(w, v); buildBar(w, v); changed(w, v);
+    return matched;
+  }
+  // MIDAS Civil (.mct text, .mcb binary): the whole model or some structure groups; frame elements become lines, plates
+  // surfaces, solids their outer faces; coordinates in metres. An .mcb does not say its length unit readably: it is guessed
+  // from the size of the model and shown to check.
+  async function importMidas(w, file, buf) {
+    const m = GM.parseMidas(buf);
+    if (!m.nodes.length) throw new Error('No nodes in ' + file.name);
+    const lo = [0, 1, 2].map(i => Math.min(...m.nodes.map(n => [n.x, n.y, n.z][i]))), hi = [0, 1, 2].map(i => Math.max(...m.nodes.map(n => [n.x, n.y, n.z][i])));
+    const size = Math.max(...hi.map((x, i) => x - lo[i])), unit = m.lengthUnit || (size > 5000 ? 'MM' : 'M');
+    const count = k => m.elements.filter(e => e.kind === k).length, nl = count('line'), ns = count('surface'), nv = count('solid');
+    const skipped = Object.entries(m.skipped).map(([t, n]) => `${n} ${t}`).join(', '), ns0 = (m.supports || []).length, nk = (m.links || []).length;
+    const UNITS = [['M', 'm'], ['CM', 'cm'], ['MM', 'mm'], ['FT', 'ft'], ['IN', 'in']];
+    const groups = m.groups.filter(g => g.nodes.length || g.elements.length).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    const fields = [
+      { type: 'info', label: `${m.nodes.length} nodes · ${m.elements.length} elements: ${nl} beams, trusses and cables, ${ns} plates${nv ? `, ${nv} solids` : ''}` +
+        (groups.length ? ` · ${groups.length} structure groups` : '') + (skipped ? ` · not used: ${skipped}` : '') },
+      ...(groups.length ? [{ key: 'which', label: 'Take', type: 'radio', options: [['all', 'The whole model'], ['groups', 'Only the structure groups ticked below']], value: 'all' },
+        ...groups.map((g, i) => ({ key: 'g' + i, label: `${g.name} – ${g.elements.length} elements, ${g.nodes.length} nodes`, type: 'check', value: false, show: x => x.which === 'groups' }))] : []),
+      { type: 'section', label: 'Elements' },
+      { key: 'lines', label: `Beams, trusses and cables as lines (${nl})`, type: 'check', value: nl > 0 },
+      { key: 'surfaces', label: `Plates and walls as surfaces (${ns})`, type: 'check', value: ns > 0 },
+      { key: 'solids', label: `Solids as their outer faces (${nv})`, type: 'check', value: nv > 0 },
+      { key: 'loose', label: 'Also nodes without elements', type: 'check', value: false },
+      ...(nk ? [{ key: 'links', label: `Elastic and rigid links as lines (${nk})`, type: 'check', value: true, hint: 'they connect the parts – bearings, parapets – so the unmeasured nodes move together' }] : []),
+      ...(ns0 ? [{ key: 'supports', label: `Supports as static nodes (${ns0})`, type: 'check', value: true, hint: 'the fixed translations of the supports (*CONSTRAINT) hold still' }] : []),
+      { type: 'section', label: 'Coordinates' },
+      { key: 'unit', label: 'Length unit of the model', type: 'select', options: UNITS, value: unit,
+        hint: (m.lengthUnit ? 'from the file' : '.mcb files do not show it: guessed from the size – please check') + ` · the model measures ${[0, 1, 2].map(i => fmt(+(hi[i] - lo[i]).toPrecision(4))).join(' × ')} in it · converted to metres` },
+      ...(w && P(w).nodes.length ? [HOW_FIELD] : [])];
+    const r = await dialog({ title: 'Open MIDAS Civil model – ' + file.name, intro: 'Its nodes and elements become the geometry. For a sensor layout, take the structure groups you measure on.' +
+        (m.format === 'MCB' ? ' Supports are read from the .mct text file only: make them static in the Static tab afterwards.' : ''),
+      fields, ok: 'Open',
+      validate: x => (x.which === 'groups' && !groups.some((g, i) => x['g' + i])) ? 'Tick at least one structure group' : (!x.lines && !x.surfaces && !x.solids && !x.loose) ? 'Choose what to take' : null });
+    if (!r) return;
+    const g = GM.midasGeometry(m, { groups: r.which === 'groups' ? groups.filter((x, i) => r['g' + i]).map(x => x.name) : null,
+      lines: r.lines, surfaces: r.surfaces, solids: r.solids, loose: r.loose, links: !!r.links, supports: !!r.supports, scale: GM.MIDAS_LENGTH[r.unit] });
+    if (!g.nodes.length) throw new Error('Nothing to take with these choices');
+    if (!w) w = newGeometry(null, { title: UI.baseName(file.name), quiet: true });
+    if (g.nodes.length > 300) P(w).show.labels = false; // numbers on hundreds of nodes cover the model
+    useGeometry(w, g, r.how || 'replace');
+    toast(`${file.name}: ${g.nodes.length} nodes, ${g.lines.length} lines, ${g.surfaces.length} surfaces${g.statics.length ? `, ${g.statics.length} static nodes` : ''}, in metres` + (g.nodes.length > 300 ? ' · node numbers hidden (Show ▾ to show them)' : '') +
+      (g.nodes.length > 2000 ? ' · a large model: the editor is slower – the structure groups you measure on are often enough' : ''));
   }
   // the sensor layout of a file: open signal windows whose title is the channel name get its node, direction, reference
   function applySensors(w, v, sensors) {
@@ -1294,7 +1468,7 @@
   const prevOpeners = root.UI_OPENERS;
   root.UI_OPENERS = async (file, mode) => {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (mode === 'geometry' || ext === 'osgeo') {
+    if (mode === 'geometry' || ext === 'osgeo' || ext === 'mct' || ext === 'mcb') {
       const t = mode === 'geometry' && openTarget && S.wins.has(openTarget.id) ? openTarget : null; openTarget = null;
       await openGeometryFile(t, file); return true;
     }
@@ -1421,7 +1595,7 @@
     if (v.running) return 'georun';
     if (v.tool !== 'select') return 'geodraw';
     const roving = v.setups && v.setups.length > 1; // several setups: the Roving Tests pages
-    return { lines: 'geomodel', surfaces: 'geomodel', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
+    return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
   root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, openGeometry, helpTopic };

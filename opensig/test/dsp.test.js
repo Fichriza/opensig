@@ -367,7 +367,7 @@ test('geometry generators, merging, and unmeasured nodes moving with their neigh
   // a 3-node chain: ends measured (0 and 2 mm in Z), the middle node follows its neighbours
   const chain = GM.beam({ n: 3, length: 2 }), disp = new Map([[1, [0, 0, 0]], [3, [0, 0, 2]]]), meas = new Map([[1, [true, true, true]], [3, [true, true, true]]]);
   GM.fillUnmeasured(chain, disp, meas);
-  assert.deepEqual(disp.get(2), [0, 0, 1]);
+  disp.get(2).forEach((v, c) => near(v, [0, 0, 1][c], 1e-12));
 });
 
 test('drawing objects: truncated cone, circle and rectangle outline, moved to an origin', () => {
@@ -530,4 +530,130 @@ test('integration: units, the high-pass and what cannot be integrated', () => {
   assert.throws(() => DSP.toMotion(a, fs, 'm/s', { to: 'vel' }), /velocity already/);
   assert.throws(() => DSP.toMotion(a, fs, 'm/s²', { unit: 'furlong' }), /Unknown unit/);
   assert.throws(() => DSP.integrate(a, fs, { fLow: 60 }), /below half the sample rate/);
+});
+
+test('MIDAS Civil .mct: units, nodes, elements, groups with ranges and continued lines', () => {
+  const mct = [';---- MIDAS/Civil Text(MCT) File', '*UNIT    ; Unit System', '; FORCE, LENGTH, HEAT, TEMPER', '   KN   , MM, KJ, C', '',
+    '*NODE    ; Nodes', '; iNO, X, Y, Z', ...[[1, 0, 0, 0], [2, 1000, 0, 0], [3, 2000, 0, 0], [4, 0, 1000, 0], [5, 1000, 1000, 0], [6, 2000, 1000, 0],
+      [7, 0, 0, 1000], [8, 1000, 0, 1000], [9, 1000, 1000, 1000], [10, 0, 1000, 1000], [11, 2000, 0, 1000], [12, 2000, 1000, 1000], [99, 5000, 5000, 5000]].map(r => '   ' + r.join(', ')),
+    '*ELEMENT    ; Elements', '; iEL, TYPE, iMAT, iPRO, iN1, iN2, ANGLE, iSUB',
+    '     1, BEAM  ,    1,     1,     1,     2,     0,     0', '     2, TRUSS ,    1,     1,     2,     1,     0,     0', // the same line twice
+    '     3, PLATE ,    2,     1,     4,     5,     6,     0,     1,     0', // a triangle
+    '     4, SOLID ,    3,     1,     1,     2,     5,     4,     7,     8,     9,    10', // two cubes sharing the face 2-5-9-8
+    '     5, SOLID ,    3,     1,     2,     3,     6,     5,     8,    11,    12,     9',
+    '     6, SPRING,    1,     1,     3,     6', '',
+    '*GROUP    ; Group', '; NAME, NODE_LIST, ELEM_LIST, PLANE_TYPE', '   Deck , 1to3 4to6by2, 1to3 \\', '        4, 0', '   Points, 99, , 0', '*ENDDATA'].join('\r\n');
+  const m = GM.parseMidas(new TextEncoder().encode(mct).buffer);
+  assert.equal(m.format, 'MCT'); assert.equal(m.lengthUnit, 'MM');
+  assert.equal(m.nodes.length, 13); assert.equal(m.elements.length, 5); assert.deepEqual(m.skipped, { SPRING: 1 });
+  assert.deepEqual(m.groups.map(g => [g.name, g.nodes, g.elements]), [['Deck', [1, 2, 3, 4, 6], [1, 2, 3, 4]], ['Points', [99], []]]);
+  const g = GM.midasGeometry(m, { scale: GM.MIDAS_LENGTH.MM });
+  assert.deepEqual(g.lines, [[1, 2]], 'the beam and the truss on the same nodes give one line');
+  assert.equal(g.surfaces.length, 1 + 10, 'the triangle and the 10 outer faces of the two cubes (not the shared one)');
+  assert.ok(!g.surfaces.some(f => [2, 5, 9, 8].every(id => f.includes(id))), 'the shared face is inside');
+  assert.deepEqual(g.nodes.find(n => n.id === 11), { id: 11, x: 2, y: 0, z: 1 }, 'millimetres → metres');
+  assert.ok(!g.nodes.some(n => n.id === 99), 'nodes without elements are left out…');
+  assert.ok(GM.midasGeometry(m, { loose: true }).nodes.some(n => n.id === 99), '…unless asked for');
+  const deck = GM.midasGeometry(m, { groups: ['Deck'], solids: false });
+  assert.deepEqual([deck.lines.length, deck.surfaces.length, deck.nodes.map(n => n.id)], [1, 1, [1, 2, 4, 5, 6]]);
+  assert.deepEqual(GM.midasList('3 10to14by2 20to22'), [3, 10, 12, 14, 20, 21, 22]);
+});
+
+test('MIDAS Civil .mct: supports become static nodes, elastic and rigid links lines', () => {
+  const mct = ['*UNIT', '   KN, M, KJ, C', '*NODE', ...[[1, 0, 0, 0], [2, 10, 0, 0], [3, 20, 0, 0], [4, 0, 0, -1], [5, 20, 0, -1], [6, 10, 0, 1]].map(r => '   ' + r.join(', ')),
+    '*ELEMENT', '     1, BEAM, 1, 1, 1, 2, 0, 0', '     2, BEAM, 1, 1, 2, 3, 0, 0',
+    '*CONSTRAINT    ; Supports', '; NODE_LIST, CONST(Dx,Dy,Dz,Rx,Ry,Rz,Rw), GROUP',
+    '   4, 1110000, TEMP', '   4 5, 0010000, PERM', '   5, 1000000, PERM', '   2, 0001110, ROT', // 2: rotations only – not static
+    '*ELASTICLINK    ; Elastic Link', '     1, 1, 4, GEN  ,     0, YES, YES, YES, NO, NO, NO, 0, 0, 0, 0, 0, 0, NO, 0.5, 0.5, BRG',
+    '     2, 3, 5, RIGID,     0, NO, 0.5, 0.5, BRG', '*RIGIDLINK', '; M-NODE, DOF, S-NODE LIST, GROUP', '   2, 111111, 6, ', '*ENDDATA'].join('\n');
+  const m = GM.parseMidas(new TextEncoder().encode(mct).buffer);
+  assert.deepEqual(m.supports, [{ node: 4, dirs: 'XYZ' }, { node: 5, dirs: 'XZ' }], 'the fixed translations of every support line together');
+  assert.deepEqual(m.links, [[1, 4], [3, 5], [2, 6]]);
+  const g = GM.midasGeometry(m, { links: true });
+  assert.deepEqual(g.lines, [[1, 2], [2, 3], [1, 4], [3, 5], [2, 6]], 'the links join the bearing nodes, which have no element');
+  assert.deepEqual(g.statics, [{ node: 4, dirs: 'XYZ' }, { node: 5, dirs: 'XZ' }]);
+  const bare = GM.midasGeometry(m, {});
+  assert.deepEqual([bare.nodes.map(n => n.id), bare.statics], [[1, 2, 3], []], 'without links the bearings are left out, and their supports with them');
+  assert.deepEqual(GM.midasGeometry(m, { links: true, supports: false }).statics, []);
+});
+
+test('unmeasured nodes: a smooth curve through the sensors, static nodes hold still, the rest of the model stays put', () => {
+  const zOf = (g, disp) => g.nodes.map(n => disp.get(n.id)[2]);
+  // a beam of 11 nodes over 10 m on two supports, measured in Z at the middle: the natural cubic spline, close to a sine
+  const beam = GM.beam({ n: 11, length: 10 }); beam.statics = [{ node: 1, dirs: 'Z' }, { node: 11, dirs: 'Z' }];
+  const mid = new Map([[6, [false, false, true]]]);
+  let disp = GM.fillUnmeasured(beam, new Map([[6, [0, 0, 1]]]), mid, { statics: beam.statics });
+  const spline = x => x <= 5 ? 0.3 * x - x ** 3 / 250 : 0.3 * (10 - x) - (10 - x) ** 3 / 250;
+  zOf(beam, disp).forEach((z, k) => near(z, spline(k), 0.01, 'node ' + (k + 1)));
+  assert.ok(disp.get(4).slice(0, 2).every(v => v === 0), 'X and Y are measured nowhere: they do not move');
+  // without supports: a straight line between two sensors, and nothing beyond the largest measured motion past them
+  disp = GM.fillUnmeasured(beam, new Map([[3, [0, 0, 1]], [9, [0, 0, -1]]]), new Map([[3, [false, false, true]], [9, [false, false, true]]]));
+  [1, 1, 1, 2 / 3, 1 / 3, 0, -1 / 3, -2 / 3, -1, -1, -1].forEach((z, k) => near(zOf(beam, disp)[k], z, 1e-3, 'node ' + (k + 1)));
+  // a static node holds still in its directions only; a sensor on it is used; a part with no sensor stays still
+  const two = GM.merge(beam, GM.beam({ n: 3, length: 2, start: 101 }));
+  const st = [{ node: 1, dirs: 'XYZ' }, { node: 11, dirs: 'Z' }, { node: 6, dirs: 'XYZ' }];
+  disp = GM.fillUnmeasured(two, new Map([[6, [0.5, 0, 1]], [8, [2, 0, 0]]]), new Map([[6, [false, false, true]], [8, [true, false, false]]]), { statics: st });
+  assert.deepEqual(disp.get(6), [0, 0, 1], 'node 6: Z measured, X and Y static');
+  near(disp.get(11)[0], 2, 1e-9, 'node 11 is free in X: it follows node 8');
+  assert.equal(disp.get(1)[0], 0);
+  assert.deepEqual([101, 102, 103].map(id => disp.get(id)), [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+  // the example deck: the first bending mode measured at the inner stations, the deck ends and bearings static
+  const d = GM.bridgeDeck({ seconds: 1 }), dd = new Map(), mm = new Map();
+  d.sensors.forEach(s => { dd.set(s.node, [0, 0, Math.sin(Math.PI * s.x / 30)]); mm.set(s.node, [false, false, true]); });
+  GM.fillUnmeasured(d.geometry, dd, mm, { statics: d.geometry.statics });
+  assert.deepEqual([1, 7, 11, 17, 21, 24].map(id => dd.get(id)[2]), [0, 0, 0, 0, 0, 0]);
+  // the equations are set up once per model and set of known nodes; a moved node sets them up again
+  const cache = {}, run = () => GM.fillUnmeasured(beam, new Map([[6, [0, 0, 1]]]), mid, { statics: beam.statics, cache });
+  run(); const g0 = cache.g; run(); assert.equal(cache.g, g0); assert.equal(cache.solvers.size, 1);
+  beam.nodes[3].x += 0.5; run(); assert.notEqual(cache.g, g0); beam.nodes[3].x -= 0.5;
+  // too large for the direct solution: neighbour means, carried on from call to call (linear between the known nodes)
+  const big = {}; let r;
+  for (let k = 0; k < 6; k++) r = GM.fillUnmeasured(beam, new Map([[6, [0, 0, 1]]]), mid, { statics: beam.statics, cache: big, limit: { entries: 0, work: 0 } });
+  assert.equal([...big.solvers.values()][0].mode, 'mean');
+  zOf(beam, r).forEach((z, k) => near(z, 1 - Math.abs(k - 5) / 5, 1e-3, 'node ' + (k + 1)));
+});
+
+test('static nodes: kept by the .osgeo file, renumbering, merging and the Static node list', () => {
+  const g = GM.beam({ n: 4, length: 3 }); g.statics = [{ node: 1, dirs: 'XYZ' }, { node: 4, dirs: 'z' }];
+  const r = GM.parseGeometryFile(GM.writeGeometryFile(g));
+  assert.deepEqual(r.geometry.statics, [{ node: 1, dirs: 'XYZ' }, { node: 4, dirs: 'Z' }]);
+  const bad = GM.parseGeometryFile(JSON.stringify({ nodes: [{ id: 1, x: 0, y: 0, z: 0 }], static: [{ node: 1, dirs: 'Q' }, { node: 7, dirs: 'X' }, { node: 1, dirs: 'Y' }] }));
+  assert.deepEqual([bad.geometry.statics, bad.skipped.length], [[{ node: 1, dirs: 'Y' }], 2]);
+  assert.deepEqual(GM.parseGeometryFile(JSON.stringify({ nodes: [{ id: 1, x: 0, y: 0, z: 0 }] })).geometry.statics, [], 'older files have none');
+  assert.deepEqual(GM.renumber(g, [], { start: 10, step: 10 }).geo.statics.map(x => x.node), [10, 40]);
+  assert.deepEqual(GM.merge(g, Object.assign(GM.beam({ n: 2, length: 1, start: 4 }), { statics: [{ node: 4, dirs: 'X' }] })).statics, [{ node: 1, dirs: 'XYZ' }, { node: 4, dirs: 'X' }]);
+  assert.deepEqual([...GM.staticMap([{ node: 3, dirs: 'XZ' }, { node: 3, dirs: 'Y' }, { node: 5, dirs: '' }])], [[3, [true, true, true]]]);
+});
+
+test('MIDAS Civil .mcb: the tables are found in their segments, past gaps that look like records', () => {
+  // MCVL segments: header (MCVL, 1, 1.0f, 20, next), a HEAD directory of (tag, flag, first, last, words) entries, then the
+  // tables, each followed by a gap that starts with its record count – here the one before NODE looks like a node
+  const parts = [], i32 = (...v) => { const a = new Int32Array(v); parts.push(new Uint8Array(a.buffer)); }, f64 = (...v) => parts.push(new Uint8Array(new Float64Array(v).buffer));
+  const f32 = v => parts.push(new Uint8Array(new Float32Array([v]).buffer)), tag = t => parts.push(new TextEncoder().encode(t)), size = () => parts.reduce((s, p) => s + p.length, 0);
+  const dir = list => list.forEach(([t, n, w], k) => { tag(t); i32(t === 'HEAD' ? 1 : 0, 100 + 10 * k, 100 + 10 * k + n - 1, w); });
+  const nodes = [[14780, 0, 9.5, 4], [86, 0, 0, 4], [87, 5, 0, 4], [88, 10, 0, 4], [5, 5, 9.5, 4]];
+  tag('MCVL'); i32(1); f32(1); i32(20, 0);
+  dir([['HEAD', 4, 5], ['LDGR', 2, 22], ['NODE', nodes.length, 7], ['ELEM', 3, 36]]);
+  for (const [k, name] of [[0, 'SW'], [1, 'SIDL']]) { i32(k, k + 1); parts.push(new TextEncoder().encode(name.padEnd(80))); }
+  i32(29, 0, 0, 0, 0, 0, 0); // the gap after LDGR: 28 bytes that read as node 29 at (0, 0, 0)
+  for (const [id, x, y, z] of nodes) { i32(id); f64(x, y, z); }
+  i32(0, 0);
+  const el = (id, code, ns) => { const w = new Int32Array(36); w[0] = id; w[1] = code; w[2] = 1; w[3] = 1; ns.forEach((n, j) => { w[13 + j] = n; }); parts.push(new Uint8Array(w.buffer)); };
+  el(22170, 2, [86, 87]); el(166, 1, [87, 88]); el(22368, 4, [86, 87, 5, 14780]);
+  i32(3, 0, 0);
+  // a second segment with the structure groups
+  tag('MCVL'); i32(1); f32(1); i32(20, 0);
+  dir([['HEAD', 4, 5], ['GRUP', 2, 25], ['GRUN', 5, 1], ['GRUE', 2, 1]]);
+  const grp = (a, name, id, nn, ne) => { i32(a); parts.push(new TextEncoder().encode(name.padEnd(80, '\0'))); i32(id, nn, ne, 0); };
+  grp(25, 'KANAN', 1, 3, 1); grp(7, 'DECK', 2, 2, 1);
+  i32(86, 87, 88, 5, 14780); i32(166, 22368);
+  const buf = new Uint8Array(size()); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  const m = GM.parseMidas(buf.buffer);
+  assert.equal(m.format, 'MCB'); assert.equal(m.lengthUnit, null);
+  assert.deepEqual(m.nodes.map(n => n.id), [5, 86, 87, 88, 14780], 'node 29 of the gap is not taken');
+  assert.deepEqual(m.elements.map(e => [e.id, e.type, e.kind, e.nodes]), [[22170, 'BEAM', 'line', [86, 87]], [166, 'TRUSS', 'line', [87, 88]], [22368, 'PLATE', 'surface', [86, 87, 5, 14780]]]);
+  assert.deepEqual(m.groups.map(g => [g.name, g.nodes, g.elements]), [['KANAN', [86, 87, 88], [166]], ['DECK', [5, 14780], [22368]]]);
+  const g = GM.midasGeometry(m, { groups: ['DECK'] });
+  assert.deepEqual([g.nodes.map(n => n.id), g.lines, g.surfaces], [[5, 86, 87, 14780], [], [[86, 87, 5, 14780]]]);
+  assert.throws(() => GM.parseMidas(new Uint8Array([77, 67, 86, 76, 9, 9, 9, 9]).buffer), /not a MIDAS Civil model/);
 });

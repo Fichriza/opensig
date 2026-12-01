@@ -857,7 +857,7 @@
 
   const MENUS = [
     { label: 'File', items: [
-      { label: 'Open signal…', key: 'Ctrl+O', run: () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo') },
+      { label: 'Open signal…', key: 'Ctrl+O', run: () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo,.mct,.mcb') },
       '-',
       { label: 'ASCII / CSV files', sub: [
         { label: 'Import ASCII / CSV…', run: () => pickFiles('.csv,.txt,.dat,.asc,.tsv') },
@@ -1164,7 +1164,7 @@
     const shiftKey = ctrl && e.shiftKey && !e.altKey && (UI.SHIFT_KEYS || {})[k.toLowerCase()]; // Ctrl+Shift+D dark mode, Ctrl+Shift+G graph style
     if (shiftKey) return run(shiftKey);
     if (ctrl && !e.altKey) {
-      const map = { o: () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo'), s: () => saveSignal(false), f: () => fft(), g: () => spectrogramDialog(false), t: () => spectrogramDialog(true),
+      const map = { o: () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo,.mct,.mcb'), s: () => saveSignal(false), f: () => fft(), g: () => spectrogramDialog(false), t: () => spectrogramDialog(true),
         y: () => fftFilterDialog(), e: () => APP.copyVisible(need('1d')), a: axesDialog, p: properties, b: copyData, 2: zoomToSamples, q: () => (root.UI_ACQ || acquisitionDialog)(),
         k: () => APP.stopAcquisition(), r: () => APP.restartAcquisition(), i: () => download(wsFileName(), JSON.stringify(APP.serialize(true)), 'application/json'), l: () => pickFiles('.osw,.json', 'workspace'),
         d: () => S.wins.forEach(x => APP.resetView(x)), ',': settingsDialog,
@@ -1345,7 +1345,7 @@
     desk.addEventListener('drop', guard(async e => { e.preventDefault(); desk.classList.remove('drop'); for (const f of e.dataTransfer.files) await openFile(f); }));
     document.addEventListener('keydown', keyHandler);
     $('#welcome-gen').addEventListener('click', guard(generatorDialog));
-    $('#welcome-open').addEventListener('click', () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo'));
+    $('#welcome-open').addEventListener('click', () => pickFiles('.wav,.wave,.csv,.txt,.dat,.bin,.raw,.sig,.json,.osw,.ost,.osgeo,.mct,.mcb'));
     $('#welcome-acq').addEventListener('click', guard(() => (root.UI_ACQ || acquisitionDialog)()));
     const ex = $('#welcome-examples');
     Object.keys(EXAMPLES).forEach(k => ex.append(h('li', {}, h('button', { class: 'linkish', onclick: guard(() => EXAMPLES[k]()) }, k))));

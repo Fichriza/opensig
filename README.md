@@ -68,7 +68,9 @@ Windows desktop app – the window and taskbar icon.*
 - **Instruments** – more than 30 single-value meters (RMS, peak, THD, SNR, dominant frequency, statistics …) shown as
   numbers or gauges, with critical ranges, alarm actions and value logging; peak detection with six methods.
 - **Operational modal analysis** – a 3D geometry editor, ODS and FDD animation, natural frequencies and damping by
-  Enhanced FDD, MAC, roving tests measured in several setups, and Excel export of the results.
+  Enhanced FDD, MAC, roving tests measured in several setups, and Excel export of the results. The geometry can come
+  from a MIDAS Civil / Civil NX model (.mct or .mcb), whole or by structure group. Static nodes (supports) hold still,
+  and the nodes without a sensor move with the measured ones in a smooth curve.
 - **Deflection from acceleration** – the measured acceleration integrated twice to the deflection in mm, animated on
   the 3D model with the largest deflection of every channel (Signal tools ▸ Integrate… for single signals).
 - **Cable tension** – the tension of stay cables and hangers from an accelerometer: the harmonic series found in the

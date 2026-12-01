@@ -591,16 +591,17 @@ ${EQ`W_n(f)=\frac{1}{N}\sum_{k=1}^{N/2-1}X_k\,\hat{\psi}_f(\omega_k)\,e^{i2\pi k
 <ul><li>${P('3D tools', 'Geometry and mode shapes (ODS / FDD)…')};</li>
 <li>the large Geometry button at the right end of the toolbar (after Help, as tall as both rows);</li>
 <li>select the measured signals in the ${L('control')} and choose "Geometry with the selected signals" from the empty-space menu – the signals are put in the DOFs tab, ready to get their nodes.</li></ul>
-<p>A new Geometry window nearly fills the work area. On the left is the model view, with the animation controls and the tool box above it; on the right is the editor with six tabs: <b>Nodes</b>, <b>Lines</b>, <b>Surfaces</b>, <b>DOFs</b>, <b>FDD</b> and <b>Modes</b>. The model, the channels, the view and the mode table are saved with the workspace.</p>
+<p>A new Geometry window nearly fills the work area. On the left is the model view, with the animation controls and the tool box above it; on the right is the editor with eight tabs: <b>Nodes</b>, <b>Lines</b>, <b>Surfaces</b>, <b>DOFs</b>, <b>Static</b>, <b>FDD</b>, <b>Modes</b> and <b>Deflection</b>. The model, the channels, the view and the mode table are saved with the workspace.</p>
 <h2>Step by step</h2>
 <ol><li>Build the model – ${L('geomodel')} and ${L('geodraw')} – or open a saved one (${L('geofile')}).</li>
 <li>Tell OpenSig where each sensor was: ${L('geodofs')}.</li>
+<li>Make the supports static; the nodes without a sensor move with the measured ones: ${L('geostatic')}.</li>
 <li>Look at the motion: ${L('geoanim')}.</li>
 <li>Find the natural frequencies and the damping: ${L('geomodes')}.</li>
 <li>Press <b>▶ Run</b> for the finished model: ${L('georun')}.</li></ol>
 <p>With fewer sensors than measurement points, measure in several setups and let OpenSig combine them: ${L('georoving')}.</p>
 <h2>Examples: a bridge deck</h2>
-<p>${P('Help', 'Examples', 'Bridge deck: ambient vibration and mode shapes')} sets up a typical ambient vibration test of a 30 m single-span deck, 8 m wide, on two abutments. Ten vertical accelerometers sit on both edges at 5, 10, 15, 20 and 25 m; the two at 10 m are the reference channels. The five-minute records (100 samples/s) are simulated: traffic and wind excite four modes – vertical bending at 3.2 Hz, torsion at 4.7 Hz, second bending at 12.1 Hz and second torsion at 15.3 Hz. The Geometry node opens on the FDD tab with the first mode animated; press <b>▶ Run</b> to see the finished model with its four mode buttons, or click the peaks to compare the shapes. In bending both edges move together; in torsion they move in opposite directions.</p>
+<p>${P('Help', 'Examples', 'Bridge deck: ambient vibration and mode shapes')} sets up a typical ambient vibration test of a 30 m single-span deck, 8 m wide, on two abutments. Ten vertical accelerometers sit on both edges at 5, 10, 15, 20 and 25 m; the two at 10 m are the reference channels. The five-minute records (100 samples/s) are simulated: traffic and wind excite four modes – vertical bending at 3.2 Hz, torsion at 4.7 Hz, second bending at 12.1 Hz and second torsion at 15.3 Hz. The Geometry node opens on the FDD tab with the first mode animated; press <b>▶ Run</b> to see the finished model with its four mode buttons, or click the peaks to compare the shapes. In bending both edges move together; in torsion they move in opposite directions. The bearings below the deck ends are static nodes, and the deck ends hold still vertically, so the unmeasured end nodes stay on their supports.</p>
 <p>${P('Help', 'Examples', 'Bridge deck: roving test in 2 setups')} measures the same deck with only six sensors: the two at 10 m stay in place as references, the other four move from 5 and 15 m (setup 1) to 20 and 25 m (setup 2). The Geometry node combines the two setups into full mode shapes.</p>
 ${NOTE('The channels need one common sample rate. Measure all channels of a setup at the same time – the shapes come from their cross-spectra.')}
 ${SEE('geomodel', 'geodofs', 'geoanim', 'geomodes', 'georun')}`),
@@ -625,12 +626,19 @@ ${SEE('geodraw', 'geofile', 'geodofs')}`),
 <p>While a drawing tool is active the view keeps its scale; ${K('Esc')} returns to Select, which fits the view to the model again. ${K('Delete')} removes the selected node together with its lines and surfaces.</p>
 ${TIP('Choose a standard view (Top, Front …) before adding points: the working plane faces the view, so the new points land where you expect them.')}
 ${SEE('geomodel', 'geoview')}`),
-      T('geofile', 'Saving and opening a geometry', ['osgeo', 'save geometry', 'open geometry', 'UFF', 'UNV', 'universal file', 'sensor layout', 'import geometry'], `
+      T('geofile', 'Saving and opening a geometry', ['osgeo', 'save geometry', 'open geometry', 'UFF', 'UNV', 'universal file', 'sensor layout', 'import geometry', 'MIDAS', 'MIDAS Civil', 'Civil NX', 'mct', 'mcb', 'structure group', 'FE model', 'finite element'], `
 <p><b>Save…</b> (in the view's toolbar, or the window menu) writes the model to a file:</p>
-<ul><li><b>OpenSig geometry (.osgeo)</b> – the nodes with their names, lines, surfaces and the cylinder axis. Tick "Include the sensor layout" to store, for every channel, its window name, node, direction, setup and whether it is a reference. When you open the file again, open signal windows with the same names are connected to their nodes automatically – handy when the same structure is measured again.</li>
+<ul><li><b>OpenSig geometry (.osgeo)</b> – the nodes with their names, lines, surfaces, the static nodes and the cylinder axis. Tick "Include the sensor layout" to store, for every channel, its window name, node, direction, setup and whether it is a reference. When you open the file again, open signal windows with the same names are connected to their nodes automatically – handy when the same structure is measured again.</li>
 <li><b>Universal file (.unv)</b> – nodes, lines and surfaces for other modal analysis programs.</li></ul>
 <p><b>Open…</b> reads .osgeo files and universal files (.uff, .unv: nodes from datasets 15 and 2411, trace lines from 82 and elements from 2412 – beams become lines, triangles and quadrilaterals surfaces). If the window already has a model, choose whether the file replaces it or is added to it. An .osgeo file opened with ${P('File', 'Open signal…')} or dropped on OpenSig opens in a new Geometry window.</p>
-${SEE('geomodel', 'geodofs', 'workspaces')}`),
+<h2>MIDAS Civil models (.mct, .mcb)</h2>
+<p><b>Open…</b> also reads models from MIDAS Civil and Civil NX – the MCT text file (.mct) that MIDAS exports and the model file itself (.mcb) – and so does ${P('File', 'Open signal…')} (in a new Geometry window) or dropping the file on OpenSig. A dialog shows what the model holds and asks:</p>
+<ul><li><b>Take</b> – the whole model, or only the <b>structure groups</b> you tick (sorted by name, with their numbers of elements and nodes). A finite-element model has far more nodes than a sensor layout needs: take the groups you measure on, such as the main girders or the deck.</li>
+<li><b>Elements</b> – beams, trusses and cables (BEAM, TRUSS, TENSTR, COMPTR, CABLE, GAP, HOOK) become lines; plates and walls (PLATE, WALL, PLSTRS, PLSTRN, AXISYM) surfaces; solids their outer faces – the faces that belong to one solid only. <b>Also nodes without elements</b> keeps nodes that no chosen element uses, such as points in a group.</li>
+<li><b>Elastic and rigid links as lines</b> and <b>Supports as static nodes</b> (.mct files) – the links join what they connect, for example a parapet to the deck or the deck to its bearing nodes, so the unmeasured nodes move together; the fixed translations of the supports (*CONSTRAINT, all boundary groups together) make static nodes (${L('geostatic')}). An .mcb file's supports and links are not read: open the .mct, or make the supports static in the Static tab.</li>
+<li><b>Length unit</b> – the coordinates are converted to metres. An .mct file states its unit; an .mcb file does not show it readably, so it is guessed from the size of the model (above 5000 units: mm, otherwise m) – check it against the size shown.</li></ul>
+<p>Node numbers stay those of MIDAS, so channels can be assigned by the numbers in the MIDAS model. MIDAS uses Z upwards, like OpenSig. With more than 300 nodes the node numbers are hidden (${P('Show ▾', 'Node numbers')} shows them) and the nodes are drawn small; the editor's tables show 300 rows until <b>Show all</b>, and nodes are entered by number. Loads, springs, sections and materials are not read.</p>
+${SEE('geomodel', 'geodofs', 'geostatic', 'workspaces')}`),
       T('geodofs', 'Channels (DOFs)', ['DOF', 'DOFs', 'channels', 'sensor', 'direction', 'radial', 'tangential', 'axial', 'cylinder axis', 'reference channel', 'Ref', 'auto assign'], `
 <p>In the <b>DOFs</b> tab, assign each measured signal window to a node and a direction – one row per sensor axis.</p>
 <p>The signal windows become the parents of the Geometry node, so zooming or playing them updates it.</p>
@@ -639,11 +647,30 @@ ${SEE('geomodel', 'geodofs', 'workspaces')}`),
 <li><b>Setup</b> says which channels were recorded together. Leave it at 1 when all sensors were measured at once; see ${L('georoving')} for tests in several setups.</li>
 <li><b>Auto assign…</b> gives the channels to the nodes one after the other: each node gets the next channel for every direction you choose (for example +X +Y +Z for triaxial sensors). Choose the channels (only those not assigned yet, or all), the node order, the node to start at, nodes to skip (supports, for example) and the windows of the reference sensors. The dialog shows a preview of the assignment.</li></ul>
 <p>Arrows in the view show the measured directions: X red, Y green, Z blue, radial orange, tangential purple and axial teal.</p>
-${SEE('geomodel', 'geoanim', 'georoving')}`),
+${SEE('geomodel', 'geostatic', 'geoanim', 'georoving')}`),
+      T('geostatic', 'Static nodes and unmeasured nodes', ['static node', 'static nodes', 'static', 'support', 'supports', 'fixed node', 'boundary condition', 'bearing', 'abutment', 'unmeasured', 'unmeasured nodes', 'interpolation', 'interpolate', 'move unmeasured nodes', 'slave node'], `
+<p>There are usually far fewer sensors than nodes. The <b>Static</b> tab sets how the nodes without a sensor move in every animation – time, deflection, ODS and mode shapes.</p>
+<h2>Unmeasured nodes</h2>
+<p>With <b>Move unmeasured nodes with the measured ones</b> ticked (the default, also in ${P('Show ▾', 'Move unmeasured nodes with the measured ones')}), each direction – X, Y and Z – of a node without a sensor takes the smoothest motion through the known nodes: the measured ones and the static ones. Smoothest means the motion that bends least along the lines and surface edges. On a line of nodes this is a natural cubic spline: a beam between two sensors bends in a smooth curve and runs into a support with a slope, like a simply supported beam.</p>
+<ul><li>Past the last sensor the motion carries on, but no node moves more than the largest known motion.</li>
+<li>A direction measured nowhere – X and Y when all sensors are vertical – does not move.</li>
+<li>A part of the model that no line or surface connects to a sensor or a static node stays still. Connect it with a line; in a MIDAS model, take the links (${L('geofile')}).</li>
+<li>Time and Deflection play one setup at a time: the nodes measured in the other setups move with it.</li>
+<li>The equations are set up once for the model and its sensors – a fraction of a second for a few thousand nodes – and solved again for every frame. A model too large for that gets the mean of the neighbours instead, which is less smooth.</li></ul>
+<p>Untick the box to see only the measured nodes move.</p>
+<h2>Static nodes</h2>
+<p>A static node holds still – a support such as a bearing, an abutment or the foot of a pier. It holds still in X, Y and Z, or only in some directions: a sliding bearing holds Z but moves along the bridge.</p>
+<ul><li>Right-click a node in the view and choose <b>Static node – holds still</b>; choose it again to free the node.</li>
+<li><b>+ Selected node</b> makes the selected node static in X, Y and Z.</li>
+<li><b>Add…</b> takes several nodes at once – numbers and ranges such as <code>1 7 21-24</code> – with the directions they hold.</li>
+<li>In the table, untick a direction or click × to free a node; <b>Clear</b> frees them all.</li></ul>
+<p>A static node is drawn with a support triangle under it: filled when it holds X, Y and Z, open with its directions (for example "Z") otherwise. A sensor on a static node wins: its measured directions move as measured. Static nodes are saved with the workspace and in .osgeo files, and a MIDAS .mct file brings its supports along (${L('geofile')}).</p>
+${TIP('Make the supports static before you look at the mode shapes: the deck then runs smoothly into its bearings instead of hanging free past the last sensor.')}
+${SEE('geodofs', 'geoanim', 'geofile')}`),
       T('geoview', 'Rotating and zooming the model', ['rotate', 'pan', 'zoom model', 'standard views', 'Iso', 'Top', 'Bottom', 'Front', 'Back', 'Left', 'Right', 'editor width', 'show options'], `
 <p>Drag in the view to rotate, ${K('Shift')}+drag or the middle button to pan, turn the wheel to zoom and double-click to fit.</p>
 <ul><li>Seven standard views: <b>Iso</b>, <b>Top</b> and <b>Bottom</b> (looking along Z), <b>Front</b> and <b>Back</b> (along Y) and <b>Left</b> and <b>Right</b> (along X).</li>
-<li><b>Show ▾</b>: node numbers, undeformed model, surfaces, DOF arrows, colour legend, and "Move unmeasured nodes with their neighbours", which lets nodes without sensors follow the mean motion of the nodes they are connected to.</li>
+<li><b>Show ▾</b>: node numbers, undeformed model, surfaces, DOF arrows, colour legend, and "Move unmeasured nodes with the measured ones" – see ${L('geostatic')}.</li>
 <li>Drag the border between the view and the editor to make the editor wider or narrower; the width is kept with the window. <b>Editor ▸</b> hides the editor for a larger view, <b>Editor ◂</b> brings it back.</li></ul>
 ${SEE('geodraw', 'geoanim')}`),
       T('geoanim', 'Animation: ODS and mode shapes', ['animation', 'animate', 'ODS', 'operating deflection shape', 'FDD', 'frequency domain decomposition', 'singular values', 'mode shape', 'time animation', 'slow motion', 'dwell', 'sweep', '0° / 180°', 'colour legend', 'scale', 'speed', 'record', 'video', 'WebM', 'MP4'], `
