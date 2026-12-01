@@ -72,7 +72,9 @@ Windows desktop app – the window and taskbar icon.*
   from a MIDAS Civil / Civil NX model (.mct or .mcb), whole or by structure group. Static nodes (supports) hold still,
   and the nodes without a sensor move with the measured ones in a smooth curve.
 - **Deflection from acceleration** – the measured acceleration integrated twice to the deflection in mm, animated on
-  the 3D model with the largest deflection of every channel (Signal tools ▸ Integrate… for single signals).
+  the 3D model with the largest deflection of every channel (Signal tools ▸ Integrate… for single signals): in the
+  frequency domain for vibration, or in the time domain for a vehicle crossing, keeping the slow deflection when the
+  record starts and ends at rest.
 - **Cable tension** – the tension of stay cables and hangers from an accelerometer: the harmonic series found in the
   spectrum, five methods (taut string, hinged or clamped beam, a multi-mode fit that finds EI, Zui et al. 1996), the
   bending and sag parameters and the ratio to the design tension, with every step of the calculation shown with the

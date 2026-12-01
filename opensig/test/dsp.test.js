@@ -532,6 +532,38 @@ test('integration: units, the high-pass and what cannot be integrated', () => {
   assert.throws(() => DSP.integrate(a, fs, { fLow: 60 }), /below half the sample rate/);
 });
 
+test('integration in the time domain: a vehicle crossing – the slow deflection stays, offset and drift go', () => {
+  // 20 s at 100 samples/s: at rest, then a 6 s crossing (−5 mm, d = −D sin⁴ θ) with 0.5 mm of vibration at 3 Hz, then
+  // at rest again; the sensor has an offset of 2 mm/s² that drifts by 1 mm/s² over the record
+  const fs = 100, n = 20 * fs, D = 5e-3, t1 = 5, Tc = 6, k = Math.PI / Tc, w = 2 * Math.PI * 3, Av = 0.5e-3;
+  const d = new Float64Array(n), a = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / fs; if (!(t > t1 && t < t1 + Tc)) { a[i] = 0.002 + 0.001 * i / n; continue; }
+    const th = k * (t - t1), s = Math.sin(th), c = Math.cos(th), e = s * s, e1 = 2 * s * c * k, e2 = 2 * k * k * Math.cos(2 * th);
+    d[i] = -D * s ** 4 + Av * e * Math.sin(w * t);
+    a[i] = -4 * D * k * k * (3 * s * s * c * c - s ** 4) + Av * (e2 * Math.sin(w * t) + 2 * e1 * w * Math.cos(w * t) - e * w * w * Math.sin(w * t)) + 0.002 + 0.001 * i / n;
+  }
+  const err = y => y.reduce((m, v, i) => Math.max(m, Math.abs(v - d[i])), 0), low = y => Math.min(...y);
+  const r = DSP.toMotion(a, fs, 'm/s²', { method: 'time', rest0: 2, rest1: 2 });
+  assert.equal(r.unit, 'mm');
+  near(low(r.y), low(d) * 1000, 0.02, 'the largest deflection, −5.48 mm');
+  assert.ok(err(r.y.map(v => v / 1000)) < 1e-5, 'within 0.01 mm all along');
+  assert.ok(Math.abs(r.y[50]) < 1e-3 && Math.abs(r.y[n - 50]) < 1e-3, 'zero while at rest');
+  const uneven = DSP.integrate(a, fs, { method: 'time', rest: [4, 1] }), endMean = uneven.slice(n - fs).reduce((s, v) => s + v, 0) / fs;
+  assert.ok(Math.abs(endMean) < 1e-6 && err(uneven) < 1e-5, 'a short time at rest counts as much as a long one');
+  const steady = a.map((v, i) => v - 0.001 * i / n); // the same with a constant offset
+  assert.ok(err(DSP.integrate(steady, fs, { method: 'time', rest: [2, 0] })) < 1e-5, 'at rest at the start only: a constant offset is taken from there…');
+  assert.ok(err(DSP.integrate(a, fs, { method: 'time', rest: [2, 0] })) > 10 * err(DSP.integrate(a, fs, { method: 'time', rest: [2, 2] })), '…a drifting one needs the rest at the end too');
+  near(low(DSP.integrate(a, fs, { method: 'time', rest: [2, 2], fHigh: 20 })), low(d), 0.05e-3, 'the low-pass keeps it');
+  assert.ok(low(DSP.integrate(a, fs, { fLow: 0.5 })) > -1e-3, 'the frequency domain loses the slow deflection: under 1 mm left of 5.5');
+  const vel = DSP.integrate(a, fs, { method: 'time', order: 1, rest: [2, 2] });
+  near(vel[Math.round((t1 + Tc / 4) * fs)], (-4 * D * k * Math.sin(Math.PI / 4) ** 3 * Math.cos(Math.PI / 4) + Av * (2 * Math.sin(Math.PI / 4) * Math.cos(Math.PI / 4) * k * Math.sin(w * (t1 + Tc / 4)) + 0.5 * w * Math.cos(w * (t1 + Tc / 4)))), 2e-5, 'velocity');
+  assert.throws(() => DSP.integrate(a, fs, { method: 'time', rest: [0, 0] }), /needs a time at rest/);
+  assert.throws(() => DSP.integrate(a, fs, { method: 'time', rest: [12, 9] }), /shorter than the record/);
+  assert.equal(DSP.integrationText({ method: 'time', rest0: 2, rest1: 3, fHigh: 20 }), 'time domain, at rest 2 s at the start and 3 s at the end, low-pass 20 Hz');
+  assert.equal(DSP.integrationText({ fLow: 0.5, fHigh: 0 }), 'high-pass 0.5 Hz', 'settings saved before the time domain existed');
+});
+
 test('MIDAS Civil .mct: units, nodes, elements, groups with ranges and continued lines', () => {
   const mct = [';---- MIDAS/Civil Text(MCT) File', '*UNIT    ; Unit System', '; FORCE, LENGTH, HEAT, TEMPER', '   KN   , MM, KJ, C', '',
     '*NODE    ; Nodes', '; iNO, X, Y, Z', ...[[1, 0, 0, 0], [2, 1000, 0, 0], [3, 2000, 0, 0], [4, 0, 1000, 0], [5, 1000, 1000, 0], [6, 2000, 1000, 0],

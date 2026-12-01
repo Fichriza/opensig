@@ -357,7 +357,9 @@
   // its ends are tapered (one period of fLow, at most 10 % of the record), and a zero-phase 4th-order Butterworth
   // high-pass at fLow keeps offsets and low-frequency noise from growing into drift; fHigh > 0 adds a low-pass.
   // Below fLow the motion is lost – an accelerometer does not see slow (quasi-static) movement.
+  // opt.method 'time': integrateTime instead.
   function integrate(x, fs, opt = {}) {
+    if (opt.method === 'time') return integrateTime(x, fs, opt);
     const n = x.length, order = opt.order === 1 ? 1 : 2, fLow = opt.fLow > 0 ? +opt.fLow : 0.5, fHigh = opt.fHigh > 0 ? +opt.fHigh : 0;
     if (n < 8) throw new Error('Too few samples to integrate');
     if (!(fLow < fs / 2)) throw new Error(`The high-pass frequency must be below half the sample rate (${fs / 2} Hz)`);
@@ -381,6 +383,44 @@
     for (let i = 0; i < n; i++) out[i] = re[i] / N;
     return out;
   }
+  // x integrated order (1 or 2) times in the time domain, sample by sample with the trapezoidal rule
+  // (v_i = v_i−1 + (a_i−1 + a_i)·Δt/2), for a record that starts and / or ends at rest – a vehicle crossing the span, a
+  // drop or impact test. opt.rest = [s0, s1]: the seconds at the start and at the end during which the structure is at
+  // rest. Before the first step and after each step, the straight line through the means of the two times at rest is
+  // removed (the mean, when only one is given; each counts the same however long): the offset of the sensor (also one that drifts slowly), then the drift
+  // of the velocity and of the displacement. The motion is zero while at rest, and a slow (quasi-static) deflection
+  // between – which a high-pass would remove – stays. opt.fHigh > 0: a zero-phase low-pass first (4th-order
+  // Butterworth, forward and backward). Without rest there is nothing to correct the drift with: the frequency domain
+  // (integrate) is the method for vibration records.
+  function integrateTime(x, fs, opt = {}) {
+    const n = x.length, order = opt.order === 1 ? 1 : 2, dt = 1 / fs, rest = opt.rest || [0, 0];
+    if (n < 8) throw new Error('Too few samples to integrate');
+    const s0 = Math.max(0, +rest[0] || 0), s1 = Math.max(0, +rest[1] || 0), r0 = Math.round(s0 * fs), r1 = Math.round(s1 * fs);
+    if (!(r0 + r1 > 0)) throw new Error('The time domain needs a time at rest at the start or the end of the record (both are best) – for a vibration record, use the frequency domain');
+    if (r0 + r1 >= n) throw new Error(`The rest at the start and the end (${s0} + ${s1} s) must be shorter than the record (${+(n / fs).toPrecision(4)} s)`);
+    if (opt.fHigh > 0 && !(opt.fHigh < fs / 2)) throw new Error(`The low-pass frequency must be below half the sample rate (${fs / 2} Hz)`);
+    const mean = (z, i0, i1) => { let s = 0; for (let i = i0; i < i1; i++) s += z[i]; return s / (i1 - i0); };
+    const level = z => { // removes the straight line through the means of the two times at rest (or the one mean)
+      if (!r1) { const m = mean(z, 0, r0); for (let i = 0; i < n; i++) z[i] -= m; return; }
+      if (!r0) { const m = mean(z, n - r1, n); for (let i = 0; i < n; i++) z[i] -= m; return; }
+      const m0 = mean(z, 0, r0), m1 = mean(z, n - r1, n), c0 = (r0 - 1) / 2, c1 = n - (r1 + 1) / 2, b = (m1 - m0) / (c1 - c0);
+      for (let i = 0; i < n; i++) z[i] -= m0 + b * (i - c0);
+    };
+    let y = Float64Array.from(x);
+    level(y);
+    if (opt.fHigh > 0) { y = iirFilter(y, fs, 'lowpass', 4, +opt.fHigh).y.reverse(); y = iirFilter(y, fs, 'lowpass', 4, +opt.fHigh).y.reverse(); }
+    for (let k = 0; k < order; k++) {
+      let prev = y[0], s = 0; y[0] = 0;
+      for (let i = 1; i < n; i++) { const cur = y[i]; s += (prev + cur) * dt / 2; prev = cur; y[i] = s; }
+      level(y);
+    }
+    return y;
+  }
+  // the integration settings in words: {method, fLow, fHigh, rest0, rest1} (method 'freq' when missing)
+  function integrationText(p) {
+    const lp = p.fHigh > 0 ? `, low-pass ${p.fHigh} Hz` : '';
+    return p.method === 'time' ? `time domain, at rest ${+p.rest0 || 0} s at the start and ${+p.rest1 || 0} s at the end${lp}` : `high-pass ${p.fLow} Hz${lp}`;
+  }
   // a unit of motion → { kind: 'acc' | 'vel' | 'disp', toSI: factor to m/s², m/s or m, unit } (null: not a motion unit)
   const MOTION_UNITS = { 'm/s²': ['acc', 1], 'mm/s²': ['acc', 1e-3], 'cm/s²': ['acc', 1e-2], 'gal': ['acc', 1e-2], 'g': ['acc', 9.80665], 'mg': ['acc', 9.80665e-3],
     'm/s': ['vel', 1], 'mm/s': ['vel', 1e-3], 'cm/s': ['vel', 1e-2], 'm': ['disp', 1], 'cm': ['disp', 1e-2], 'mm': ['disp', 1e-3], 'µm': ['disp', 1e-6] };
@@ -389,13 +429,14 @@
     return r ? { kind: r[0], toSI: r[1], unit: MOTION_UNITS[k] ? k : k.toLowerCase() } : null;
   }
   // a measured signal (unit yUnit, or opt.unit unless 'auto') → velocity in mm/s or displacement in mm (opt.to: 'vel' | 'disp').
-  // A signal without a motion unit is taken as acceleration in m/s² (assumed: true).
+  // A signal without a motion unit is taken as acceleration in m/s² (assumed: true). opt: the integration settings
+  // (integrationText), rest0 / rest1 for the time domain in seconds.
   function toMotion(y, fs, yUnit, opt = {}) {
     const to = opt.to === 'vel' ? 'vel' : 'disp', given = opt.unit && opt.unit !== 'auto' ? motionUnit(opt.unit) : motionUnit(yUnit);
     if (opt.unit && opt.unit !== 'auto' && !given) throw new Error('Unknown unit: ' + opt.unit);
     const u = given || { kind: 'acc', toSI: 1, unit: 'm/s²' }, order = u.kind === 'acc' ? (to === 'disp' ? 2 : 1) : u.kind === 'vel' && to === 'disp' ? 1 : 0;
     if (!order) throw new Error(u.kind === 'disp' ? `The signal is a displacement already (${u.unit})` : `The signal is a velocity already (${u.unit})`);
-    const r = integrate(y, fs, { order, fLow: opt.fLow, fHigh: opt.fHigh }), k = u.toSI * 1000;
+    const r = integrate(y, fs, { order, method: opt.method, fLow: opt.fLow, fHigh: opt.fHigh, rest: [opt.rest0, opt.rest1] }), k = u.toSI * 1000;
     for (let i = 0; i < r.length; i++) r[i] *= k;
     return { y: r, unit: to === 'disp' ? 'mm' : 'mm/s', from: u.unit, assumed: !given };
   }
@@ -1561,7 +1602,7 @@
     findDelay, shiftSignal, shannonEntropy, higuchiFD, dampingFromSpectrum, toOrderDomain, fromOrderDomain,
     complexSpectrum, inverseSpectrum, TAU, isPow2, nextPow2, fft, rfft, ifftReal, WINDOWS, makeWindow, mean, removeMean, removeTrend,
     SPECTRUM_TYPES, ZERO_PADDING, defaultSpectrumSettings, spectrum, spectrogram, smoothArray,
-    fftFilter, integrate, motionUnit, toMotion, iirFilter, butterworthSections, movingAverage, autocorrelation, crossCorrelation, convolution, crossSpectral,
+    fftFilter, integrate, integrateTime, integrationText, motionUnit, toMotion, iirFilter, butterworthSections, movingAverage, autocorrelation, crossCorrelation, convolution, crossSpectral,
     hilbertEnvelope, instantaneousFrequency, resample, removePeaks, integral, differentiate, histogram, scale,
     octaveBands, aWeightDb, cWeightDb, stats, quantile, interpPeak, zeroCrossingRate, harmonicAnalysis,
     spectralMeasures, weightedLevel, defaultPeakSettings, svPeaks, peakDistance, srs, GENERATOR_TYPES, generate,

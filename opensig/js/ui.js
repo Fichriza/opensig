@@ -407,26 +407,45 @@
 
   // Signal tools ▸ Integrate…: acceleration → velocity or displacement (DSP.integrate); existing: change its settings
   const MOTION_UNIT_OPTIONS = [['m/s²', 'm/s²'], ['g', 'g (9.81 m/s²)'], ['mg', 'mg'], ['mm/s²', 'mm/s²'], ['cm/s²', 'cm/s² (Gal)'], ['m/s', 'm/s (a velocity)'], ['mm/s', 'mm/s (a velocity)']];
+  // the integration settings (Integrate… and the Geometry node's deflection): the dialog fields, their check (fs: the
+  // sample rate, seconds: the record length when known) and the parameters for DSP.toMotion
+  const integrationFields = p => [
+    { key: 'method', label: 'Method', type: 'radio', value: p.method === 'time' ? 'time' : 'freq', options: [
+      ['freq', 'Frequency domain – for vibration: a high-pass removes the drift, and every slow movement with it'],
+      ['time', 'Time domain – for an event that starts and ends at rest, such as a vehicle crossing: keeps the slow deflection']] },
+    { key: 'fLow', label: 'High-pass frequency (Hz)', type: 'number', value: p.fLow ?? 0.5, min: 0.001, show: x => x.method !== 'time', hint: 'below the lowest frequency of interest – about a third of the first natural frequency' },
+    { key: 'rest0', label: 'At rest at the start (s)', type: 'number', value: p.rest0 ?? 2, min: 0, show: x => x.method === 'time', hint: 'before the event – the vehicle not yet on the span' },
+    { key: 'rest1', label: 'At rest at the end (s)', type: 'number', value: p.rest1 ?? 2, min: 0, show: x => x.method === 'time', hint: 'after it, once the vibration has died down; the motion is zero in both' },
+    { key: 'fHigh', label: 'Low-pass frequency (Hz, 0 = none)', type: 'number', value: p.fHigh || 0, min: 0 }];
+  function integrationCheck(x, fs, seconds) {
+    if (x.fHigh && !(x.fHigh < fs / 2)) return `The low-pass frequency must be below half the sample rate (${PLOT.fmt(fs / 2, fs)} Hz)`;
+    if (x.method !== 'time') {
+      if (!(x.fLow > 0 && x.fLow < fs / 2)) return `The high-pass frequency must be between 0 and ${PLOT.fmt(fs / 2, fs)} Hz`;
+      return x.fHigh && !(x.fHigh > x.fLow) ? 'The low-pass frequency must be above the high-pass frequency' : null;
+    }
+    if (!(x.rest0 >= 0 && x.rest1 >= 0)) return 'The times at rest cannot be negative';
+    if (!(x.rest0 + x.rest1 > 0)) return 'Give a time at rest at the start or the end (both are best) – or use the frequency domain';
+    return seconds && x.rest0 + x.rest1 >= seconds ? `The times at rest must be shorter than the record (${+seconds.toPrecision(4)} s)` : null;
+  }
+  const integrationParams = x => ({ method: x.method === 'time' ? 'time' : 'freq', fLow: +x.fLow || 0.5, fHigh: +x.fHigh || 0, rest0: +x.rest0 || 0, rest1: +x.rest1 || 0 });
   async function integrateDialog(existing) {
     const src = existing ? S.wins.get(existing.parents[0]) : need('uniform'); if (!src) throw new Error('This window is unlinked');
-    const fs = 1 / src.data.dx, p = existing ? existing.op.params : { to: 'disp', unit: 'auto', fLow: 0.5, fHigh: 0 }, found = DSP.motionUnit(src.data.yUnit);
+    const fs = 1 / src.data.dx, p = existing ? existing.op.params : { to: 'disp', unit: 'auto', method: 'freq', fLow: 0.5, fHigh: 0, rest0: 2, rest1: 2 }, found = DSP.motionUnit(src.data.yUnit);
     const v = await dialog({ title: existing ? 'Integration – ' + existing.label : 'Integrate: acceleration → velocity, displacement',
-      intro: `Integrates ${src.label} in the frequency domain. A high-pass removes what integration would turn into drift (offsets, low-frequency noise); ` +
-        'motion below it is lost, so a slow (quasi-static) deflection does not appear in the result.',
+      intro: `Integrates ${src.label}. In the frequency domain a high-pass removes what integration would turn into drift, and with it every slow movement. ` +
+        'In the time domain the record is integrated step by step and corrected where the structure is at rest at its start and end, so a slow (quasi-static) deflection stays.',
       fields: [
         { key: 'to', label: 'Result', type: 'select', options: [['disp', 'Displacement (mm)'], ['vel', 'Velocity (mm/s)']], value: p.to },
         { key: 'unit', label: 'Unit of the signal', type: 'select', value: p.unit || 'auto',
           options: [['auto', found ? `From the window: ${found.unit}` : `From the window (${src.data.yUnit ? src.data.yUnit + ' is not a unit of motion' : 'none'}): taken as m/s²`], ...MOTION_UNIT_OPTIONS] },
-        { key: 'fLow', label: 'High-pass frequency (Hz)', type: 'number', value: p.fLow, min: 0.001, hint: 'below the lowest frequency of interest – about a third of the first natural frequency' },
-        { key: 'fHigh', label: 'Low-pass frequency (Hz, 0 = none)', type: 'number', value: p.fHigh || 0, min: 0 }],
+        ...integrationFields(p)],
       validate: x => {
-        if (!(x.fLow > 0 && x.fLow < fs / 2)) return `The high-pass frequency must be between 0 and ${PLOT.fmt(fs / 2, fs)} Hz`;
-        if (x.fHigh && !(x.fHigh > x.fLow)) return 'The low-pass frequency must be above the high-pass frequency';
+        const bad = integrationCheck(x, fs, src.data.y.length / fs); if (bad) return bad;
         const u = x.unit === 'auto' ? found : DSP.motionUnit(x.unit);
         return u && u.kind === 'disp' ? 'The signal is a displacement already' : u && u.kind === 'vel' && x.to === 'vel' ? 'The signal is a velocity already: choose Displacement' : null;
       }, ok: existing ? 'Apply' : 'Integrate' });
     if (!v) return;
-    const params = { to: v.to, unit: v.unit, fLow: +v.fLow, fHigh: +v.fHigh || 0 };
+    const params = Object.assign({ to: v.to, unit: v.unit }, integrationParams(v));
     if (existing) { const named = existing.title !== existing.opLabel; existing.op.params = params; if (!named) existing.title = existing.opLabel; existing.updateTitle(); return APP.queueCompute(existing); }
     return APP.derive(src, 'integrate', params);
   }
@@ -1324,7 +1343,7 @@
 
   /* ---------- Boot ---------- */
   const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, confirmBox, toast, windowMenu, popupMenu, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
-    h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, integrateDialog, MOTION_UNIT_OPTIONS, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
+    h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, integrateDialog, integrationFields, integrationCheck, integrationParams, MOTION_UNIT_OPTIONS, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
   root.UI = UI;
 
   function boot() {

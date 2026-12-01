@@ -195,11 +195,15 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
     neighbour means. Static nodes are kept in workspaces and .osgeo files, by renumbering and merging.
   - Deflection from acceleration: an animation mode and a Deflection tab. Every channel is integrated twice
     (`DSP.toMotion` / `DSP.integrate`: trend removed, ends tapered, ÷ (j2πf)² with a zero-phase 4th-order Butterworth
-    high-pass, 0.5 Hz by default, and an optional low-pass; units m/s², g, mg, mm/s², cm/s²/Gal or velocity) to mm; the
+    high-pass, 0.5 Hz by default, and an optional low-pass; units m/s², g, mg, mm/s², cm/s²/Gal or velocity) to mm –
+    or in the time domain (`DSP.integrateTime`, method 'time': trapezoidal rule, with the line through the means of
+    the times at rest at the start and the end removed from the acceleration, the velocity and the displacement, so
+    the quasi-static deflection of a vehicle crossing stays; needs a time at rest; optional zero-phase low-pass); the
     model plays the deflection at one scale for the record with the legend in mm; the tab lists each channel's largest
     deflection, its time (click to show it), peak-to-peak and RMS, Largest jumps to the overall maximum (switching
     setup), Copy gives a table and Windows opens linked displacement windows (Signal tools ▸ Integrate…, op
-    `integrate`). Slow (quasi-static) deflection below the high-pass is not recoverable from accelerometers.
+    `integrate`, with the same two methods). In the frequency domain the slow (quasi-static) deflection below the
+    high-pass is lost; the time domain keeps it for records that start and end at rest.
   - Files: Save… writes an OpenSig geometry (.osgeo: JSON with nodes, lines, surfaces, static nodes, cylinder axis and, optionally,
     the sensor layout by channel name – reopening connects open signal windows with the same names) or a universal
     file (.unv); Open… reads .osgeo and .uff/.unv (replace or add).

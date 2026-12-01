@@ -175,8 +175,8 @@
         return like(d, Float64Array.from(d.y.subarray(i0, i1)), { x0: d.x0 + i0 * d.dx });
       }
     },
-    integrate: { // acceleration → velocity (mm/s) or displacement (mm); see DSP.integrate
-      label: p => `${p.to === 'vel' ? 'Velocity' : 'Displacement'} (integrated, high-pass ${p.fLow} Hz${p.fHigh > 0 ? `, low-pass ${p.fHigh} Hz` : ''})`, kind: '1d', input: 'full',
+    integrate: { // acceleration → velocity (mm/s) or displacement (mm), in the frequency or the time domain; see DSP.integrate
+      label: p => `${p.to === 'vel' ? 'Velocity' : 'Displacement'} (integrated, ${DSP.integrationText(p)})`, kind: '1d', input: 'full',
       compute(win, [d], p) {
         needUniform(d);
         const r = DSP.toMotion(d.y, fsOf(d), d.yUnit, p);

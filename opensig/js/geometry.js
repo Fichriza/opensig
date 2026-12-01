@@ -33,7 +33,7 @@
     edit: { snap: 0, side: 420 },
     fdd: { nseg: 8 }, view: { yaw: -35, pitch: 25, zoom: 1, panX: 0, panY: 0 },
     efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null,
-    defl: { unit: 'auto', fLow: 0.5, fHigh: 0 } // deflection: the channels' unit, high-pass and low-pass of the integration
+    defl: { unit: 'auto', method: 'freq', fLow: 0.5, fHigh: 0, rest0: 2, rest1: 2 } // deflection: the channels' unit and the integration (UI.integrationFields)
   });
   const P = w => w.op.params;
   const fmt = v => isFinite(v) ? String(+(+v).toPrecision(6)) : '';
@@ -161,10 +161,12 @@
   }
 
   /* ---------- deflection from the measured acceleration ---------- */
-  // every channel integrated twice to displacement in mm (DSP.toMotion: frequency domain, high-pass p.defl.fLow), with
-  // its largest deflection, when it happens, peak-to-peak and RMS. max: the largest of the setup being played (the
+  // every channel integrated twice to displacement in mm (DSP.toMotion: in the frequency domain with a high-pass, or in
+  // the time domain with the record at rest at its start and end), with its largest deflection, when it happens,
+  // peak-to-peak and RMS. max: the largest of the setup being played (the
   // scale of the animation and the legend); top: the largest of all channels. Calculated when first needed.
   const fmtMm = x => (Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : Math.abs(x) >= 0.1 ? x.toFixed(2) : x.toPrecision(2)) + ' mm';
+  const motionParams = s => ({ to: 'disp', unit: s.unit, method: s.method === 'time' ? 'time' : 'freq', fLow: s.fLow, fHigh: s.fHigh || 0, rest0: s.rest0 ?? 2, rest1: s.rest1 ?? 2 });
   function deflection(w, v) {
     if (v.dfl) return v.dfl;
     if (!v.chan || v.issue) return null;
@@ -172,7 +174,7 @@
     const ch = v.chan.map(x => {
       if (!x) return null;
       try {
-        const r = DSP.toMotion(x.y, 1 / x.dx, x.yUnit, { to: 'disp', unit: s.unit, fLow: s.fLow, fHigh: s.fHigh });
+        const r = DSP.toMotion(x.y, 1 / x.dx, x.yUnit, motionParams(s));
         let max = 0, at = 0, lo = Infinity, hi = -Infinity, ss = 0;
         for (let i = 0; i < r.y.length; i++) { const y = r.y[i], a = Math.abs(y); if (a > max) { max = a; at = i; } if (y < lo) lo = y; if (y > hi) hi = y; ss += y * y; }
         return { y: r.y, max, at, t: (x.x0 || 0) + at * x.dx, pp: hi - lo, rms: Math.sqrt(ss / r.y.length), from: r.from, assumed: r.assumed };
@@ -198,7 +200,7 @@
     let now = null; D.ch.forEach((c, k) => { if (c && c.y && setupOf(p.dofs[k]) === v.timeSetup && (now == null || Math.abs(c.y[i]) > Math.abs(D.ch[now].y[i]))) now = k; });
     const c = D.ch[D.best];
     return `t = ${fmt(x0 + i / (v.fs || 1))} s · now ${fmtMm(Math.abs(D.ch[now].y[i]))} at ${where(p, now)} · largest ${fmtMm(c.max)} at ${where(p, D.best)}, t = ${fmt(+c.t.toFixed(3))} s` +
-      ` · high-pass ${fmt(p.defl.fLow)} Hz${D.assumed ? ' · ⚠ no unit of motion: taken as m/s²' : ''}`;
+      ` · ${DSP.integrationText(p.defl)}${D.assumed ? ' · ⚠ no unit of motion: taken as m/s²' : ''}`;
   }
   function goToLargest(w, v) { // pauses on the sample with the largest deflection of all channels
     const p = P(w), a = p.anim, D = deflection(w, v);
@@ -211,16 +213,15 @@
   async function deflSettings(w, v) {
     const s = P(w).defl, x = v.chan && v.chan.find(Boolean), fs = x ? 1 / x.dx : Infinity, found = x && DSP.motionUnit(x.yUnit);
     const r = await dialog({ title: 'Deflection from acceleration – ' + w.label,
-      intro: 'Each channel is integrated twice in the frequency domain. The high-pass removes what integration would turn into drift; motion below it is lost, so a slow (quasi-static) deflection – a vehicle standing on the deck – does not appear, only the vibration around it.',
+      intro: 'Each channel is integrated twice, over the visible part of the channels. Frequency domain: a high-pass removes what integration would turn into drift, and with it a slow (quasi-static) deflection – only the vibration remains. ' +
+        'Time domain: step by step, corrected where the structure is at rest at the start and the end of the visible part, so the slow deflection of a vehicle crossing stays – zoom the channels to the crossing with some quiet before and after.',
       fields: [
         { key: 'unit', label: 'Unit of the channels', type: 'select', value: s.unit,
           options: [['auto', found ? `From the windows: ${found.unit}` : `From the windows (${x && x.yUnit ? x.yUnit + ' is not a unit of motion' : 'none'}): taken as m/s²`], ...UI.MOTION_UNIT_OPTIONS] },
-        { key: 'fLow', label: 'High-pass frequency (Hz)', type: 'number', value: s.fLow, min: 0.001, hint: 'about a third of the lowest natural frequency' },
-        { key: 'fHigh', label: 'Low-pass frequency (Hz, 0 = none)', type: 'number', value: s.fHigh || 0, min: 0 }],
-      validate: q => !(q.fLow > 0 && q.fLow < fs / 2) ? `The high-pass frequency must be between 0 and ${fmt(fs / 2)} Hz` : q.fHigh && !(q.fHigh > q.fLow) ? 'The low-pass frequency must be above the high-pass frequency' : null,
-      ok: 'Apply' });
+        ...UI.integrationFields(s)],
+      validate: q => UI.integrationCheck(q, fs, v.len && v.fs ? v.len / v.fs : 0), ok: 'Apply' });
     if (!r) return;
-    Object.assign(s, { unit: r.unit, fLow: +r.fLow, fHigh: +r.fHigh || 0 }); v.dfl = null;
+    Object.assign(s, { unit: r.unit }, UI.integrationParams(r)); v.dfl = null;
     if (v.tab === 'defl') refreshSide(w, v); draw(w, v); APP.emit();
   }
   function deflRows(w, v) { // [channel, node, direction, setup, largest, t, peak-to-peak, RMS] per DOF
@@ -234,14 +235,15 @@
       a.mode === 'defl' && a.playing ? btn('⏸ Pause', () => { a.playing = false; buildBar(w, v); draw(w, v); refreshSide(w, v); }, 'Stop the deflection where it is')
         : btn('▶ Animate', () => { a.mode = 'defl'; a.playing = true; buildBar(w, v); loop(w, v); draw(w, v); refreshSide(w, v); }, 'Play the deflection on the model'),
       btn('Largest', () => goToLargest(w, v), 'Go to the moment of the largest deflection (paused)'),
-      btn('Integration…', () => deflSettings(w, v), 'Unit of the channels, high-pass and low-pass of the integration'),
+      btn('Integration…', () => deflSettings(w, v), 'Unit of the channels and the integration: frequency domain (vibration) or time domain (a crossing, with the slow deflection)'),
       btn('Windows', () => deflWindows(w, v), 'A displacement window for every channel (Signal tools ▸ Integrate), linked to it'),
       btn('Copy', async () => { await navigator.clipboard.writeText(deflText(w, v)); toast('Deflection table copied'); }, 'Copy the table (tab-separated, for a spreadsheet)')));
     if (!p.dofs.length) { pane.append(h('p', { class: 'geo-hint' }, 'Assign the acceleration channels in the DOFs tab first.')); return; }
     if (!D) { pane.append(h('p', { class: 'geo-warn' }, v.issue ? '⚠ ' + v.issue : 'Waiting for the channel data…')); return; }
     const s = p.defl, top = D.top != null ? D.ch[D.top] : null;
     if (top) pane.append(h('p', { class: 'geo-defl-top' }, `Largest deflection: ${fmtMm(top.max)} at ${where(p, D.top)}, t = ${fmt(+top.t.toFixed(3))} s` + (v.setups.length > 1 ? ` (setup ${setupOf(p.dofs[D.top])})` : '')));
-    pane.append(h('p', { class: 'geo-hint' }, `The acceleration (${top ? top.from : '?'}${s.unit === 'auto' ? ', from the windows' : ''}) integrated twice, high-pass ${fmt(s.fLow)} Hz${s.fHigh ? `, low-pass ${fmt(s.fHigh)} Hz` : ''}, over the visible part of the channels. Only the vibration above the high-pass is included – not a slow (quasi-static) deflection.`));
+    pane.append(h('p', { class: 'geo-hint' }, `The acceleration (${top ? top.from : '?'}${s.unit === 'auto' ? ', from the windows' : ''}) integrated twice, ${DSP.integrationText(s)}, over the visible part of the channels. ` +
+      (s.method === 'time' ? 'The deflection is zero while at rest; a slow (quasi-static) deflection between is included.' : 'Only the vibration above the high-pass is included – not a slow (quasi-static) deflection.')));
     if (D.assumed) pane.append(h('p', { class: 'geo-warn' }, '⚠ A channel has no unit of motion; it is taken as m/s². Set the unit with Integration… if it is g, mg, mm/s² or Gal.'));
     if (D.error) pane.append(h('p', { class: 'geo-warn' }, '⚠ ' + D.error));
     const cell = (t, on) => h('span', { class: on ? 'geo-defl-max' : '' }, t);
@@ -255,12 +257,12 @@
   }
   function deflText(w, v) {
     const p = P(w), s = p.defl, rows = deflRows(w, v), r6 = x => +x.toPrecision(6);
-    return [`Deflection from acceleration – high-pass ${s.fLow} Hz${s.fHigh ? `, low-pass ${s.fHigh} Hz` : ''}`,
+    return [`Deflection from acceleration – ${DSP.integrationText(s)}`,
       ['Channel', 'Setup', 'Node', 'Direction', 'Largest (mm)', 't (s)', 'Peak-peak (mm)', 'RMS (mm)'].join('\t'),
       ...rows.map(({ d, name, c }) => [name, setupOf(d), d.node ?? '', d.dir, ...(c && c.y ? [r6(c.max), r6(c.t), r6(c.pp), r6(c.rms)] : ['', '', '', ''])].join('\t'))].join('\r\n');
   }
   function deflWindows(w, v) { // Signal tools ▸ Integrate on every channel: displacement windows that follow the channels
-    const s = P(w).defl, params = { to: 'disp', unit: s.unit, fLow: s.fLow, fHigh: s.fHigh || 0 }, same = c => c.op && c.op.type === 'integrate' && JSON.stringify(c.op.params) === JSON.stringify(params);
+    const params = motionParams(P(w).defl), same = c => c.op && c.op.type === 'integrate' && JSON.stringify(c.op.params) === JSON.stringify(params);
     const wins = [...new Set(P(w).dofs.map(d => d.win))].map(id => S.wins.get(id)).filter(x => x && x.data && x.data.y && !x.data.x);
     if (!wins.length) throw new Error('No channel window is open');
     let made = 0;
