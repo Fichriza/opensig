@@ -78,7 +78,7 @@
       { key: 'ymax', label: 'Y max', type: 'number', value: fixed ? fixed.max : +w.view.y1.toPrecision(4), show: v => v.fixed },
       { type: 'section', label: 'Title and legend' },
       { key: 'title', label: 'Plot title', type: 'text', value: L.title || '' },
-      { key: 'legend', label: 'Show legend (this window and its overlays)', type: 'check', value: !!L.legend },
+      { key: 'legend', label: 'Show legend (this window and its overlays)', type: 'check', value: L.legend ?? (!d.stacked && APP.rightOverlays(w).length > 0) }, // on by itself with a right Y axis
       { type: 'section', label: 'Apply' },
       { key: 'applyTo', label: 'Apply to', type: 'select', options: [['this', 'This window'], ['kind', 'All windows of this kind (' + { source: 'signals', fft: 'FFT windows', analysis: 'analysis results' }[kindOf(w)] + ')'], ['all', 'All signal windows']], value: 'this' },
       { key: 'makeDefault', label: 'Use this look for new windows', type: 'check', value: false }];

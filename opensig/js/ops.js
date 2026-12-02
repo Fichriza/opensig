@@ -46,7 +46,7 @@
         let lo = Infinity, hi = -Infinity;
         for (const r of sg.rows) for (const v of r.v) { if (v > hi) hi = v; if (v < lo) lo = v; }
         const fMax = p.fMax > 0 ? Math.min(p.fMax, fs / 2) : fs / 2, fMin = p.fMin > 0 && p.fMin < fMax ? p.fMin : 0; // the band shown
-        return { sg, fMin, fMax, t0: d.x0, t1: d.x0 + d.y.length * d.dx, zAuto: [Math.max(lo, hi - 100), hi], xUnit: d.xUnit || 's', yUnit: 'Hz' };
+        return { sg, fMin, fMax, t0: d.x0, t1: d.x0 + d.y.length * d.dx, zAuto: [Math.max(lo, hi - 100), hi], xUnit: d.xUnit || 's', yUnit: 'Hz', t0abs: d.t0abs };
       }
     },
     // a cross section of a 3D window: the spectrum at one time (axis x) or the level of one frequency over time (axis y);
@@ -62,7 +62,7 @@
           return sig1(Float64Array.from(best.v, val), d.sg.f0 || 0, d.sg.df, 'Hz', unit);
         }
         const k = Math.max(0, Math.min(d.sg.bins - 1, Math.round((p.at - (d.sg.f0 || 0)) / d.sg.df)));
-        return sig1(Float64Array.from(rows, r => val(r.v[k])), 0, 0, d.xUnit || 's', unit, { x: Float64Array.from(rows, r => r.t) });
+        return sig1(Float64Array.from(rows, r => val(r.v[k])), 0, 0, d.xUnit || 's', unit, { x: Float64Array.from(rows, r => r.t), t0abs: d.t0abs });
       }
     },
     fftfilter: {

@@ -76,7 +76,7 @@
         style: defStyle || 'line', width: 1, dots: false,
         logX: !!(o.op && OPS[o.op.type] && OPS[o.op.type].logX) || (isSpec && S.settings.logXSpectra),
         logY: isSpec && S.settings.logYSpectra && !(o.op.params.dB),
-        fixedY: null, xLabel: null, yLabel: null, overlays: [], persistence: 0, color: null,
+        fixedY: null, xLabel: null, yLabel: null, overlays: [], right: [], fixedY2: null, y2Label: null, persistence: 0, color: null,
         palette: S.settings.palette, invert: false, colorbar: S.settings.colorbar, mode: o.op && o.op.params && o.op.params.mesh ? 'mesh' : 'spectrogram',
         zFixed: null, enhanceLow: S.settings.enhanceLow, gauge: false, statMode: 'current', crit: null, showMarker: true, crosshair: false, look: null
       }, o.display || {});
@@ -363,7 +363,7 @@
     const c = w.cursor && w.cursor.x != null ? w.cursor : null, mode = w.display.cursorMode, pin = mode ? w.display.cursorPin : null;
     if (!c && pin == null) return null;
     const nf = root.NUMFMT || fmtV, sampleMode = w.display.sampleUnits && !d.x;
-    const txt = (x, y) => (sampleMode ? '#' + Math.round((x - d.x0) / d.dx) : nf(x) + unitStr(d.xUnit)) + (y != null && isFinite(y) ? ' (' + nf(y) + ')' : '');
+    const txt = (x, y) => (sampleMode ? '#' + Math.round((x - d.x0) / d.dx) : xText(w, d, x)) + (y != null && isFinite(y) ? ' (' + nf(y) + ')' : '');
     const off = w.display.sideband, side = mode === 'sideband' && off > 0 ? '\nSideband: ' + nf(off) : '';
     const setAt = bx => {
       const xs = [];
@@ -437,16 +437,32 @@
   }
   function pan(w, fraction) { const s = w.view.x1 - w.view.x0; setViewX(w, w.view.x0 + s * fraction, w.view.x1 + s * fraction); }
 
-  function yRange(w, traces) {
-    if (w.display.fixedY) return [w.display.fixedY.min, w.display.fixedY.max];
-    if (w.display.zoomY) return w.display.zoomY;
+  // smallest and largest visible value of the traces (only positive ones for a logarithmic axis)
+  function extentY(w, traces, log) {
     let lo = Infinity, hi = -Infinity;
     for (const t of traces) {
       const s = t.sig; if (!s || !s.y || !s.y.length) continue;
       const [i0, i1] = PLOT.indexRange(s, w.view.x0, w.view.x1);
       const step = Math.max(1, Math.floor((i1 - i0) / 200000));
-      for (let i = i0; i <= i1; i += step) { const v = s.y[i]; if (!isFinite(v) || (w.display.logY && v <= 0)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+      for (let i = i0; i <= i1; i += step) { const v = s.y[i]; if (!isFinite(v) || (log && v <= 0)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
     }
+    return [lo, hi];
+  }
+  // the right Y axis: its overlays' own range, automatic or fixed in Axes settings (linear)
+  function yRange2(w, traces) {
+    if (w.display.fixedY2) return [w.display.fixedY2.min, w.display.fixedY2.max];
+    const [lo, hi] = extentY(w, traces, false);
+    if (!isFinite(lo)) return [-1, 1];
+    return hi > lo ? [lo, hi] : [lo - (Math.abs(lo) * 0.1 || 1), hi + (Math.abs(hi) * 0.1 || 1)];
+  }
+  // the overlays on the right Y axis that are still open (display.right, chosen in Show signals as overlay…)
+  const rightOverlays = w => (w.display.right || []).filter(id => w.display.overlays.includes(id) && S.wins.get(id));
+  // the right axis' title when none is set: the units of its signals, "mm" or "mm, °C"
+  const rightUnits = w => [...new Set(rightOverlays(w).map(id => (S.wins.get(id).data || {}).yUnit).filter(Boolean))].join(', ');
+  function yRange(w, traces) {
+    if (w.display.fixedY) return [w.display.fixedY.min, w.display.fixedY.max];
+    if (w.display.zoomY) return w.display.zoomY;
+    let [lo, hi] = extentY(w, traces, w.display.logY);
     if (!isFinite(lo)) return w.display.logY ? [0.1, 10] : [-1, 1];
     const isHist = w.display.style === 'hist' || w.display.style === 'hist-bottom';
     if (isHist && !w.display.logY && w.data && w.data.yUnit !== 'dB') lo = Math.min(lo, 0);
@@ -512,10 +528,17 @@
     const color = w.display.color || typeColor || (w.op ? (w.op.type === 'fft' ? th.trace2 : th.trace3) : th.trace);
     const traces = [];
     w.history.forEach((h, i) => traces.push({ sig: h, color, width: 1, style: w.display.style, alpha: true, _fade: (i + 1) / (w.history.length + 1) }));
-    w.display.overlays.forEach((id, i) => { const o = S.wins.get(id); if (o && o.data && o.data.y) traces.push({ sig: o.data, color: th.overlay[i % th.overlay.length], width: w.display.width, style: 'line' }); });
+    const onRight = new Set(w.display.stacked ? [] : rightOverlays(w)); // the stacked view gives every signal its own band
+    w.display.overlays.forEach((id, i) => { const o = S.wins.get(id); if (o && o.data && o.data.y) traces.push({ sig: o.data, color: th.overlay[i % th.overlay.length], width: w.display.width, style: 'line', axis: onRight.has(id) ? 'right' : 'left' }); });
     traces.push({ sig: d, color, width: w.display.width, style: d.style || w.display.style, dots: w.display.dots, pointSize: w.display.pointSize, fillAlpha: w.display.fillAlpha });
-    const [y0, y1] = yRange(w, traces.filter(t => !t._fade));
+    const [y0, y1] = yRange(w, traces.filter(t => !t._fade && t.axis !== 'right'));
     w.view.y0 = y0; w.view.y1 = y1;
+    let y2 = null;
+    if (onRight.size) { // right Y axis: its range, and its title (Axes settings, else the units of its signals)
+      const [a, b] = yRange2(w, traces.filter(t => t.axis === 'right'));
+      w.view2 = { y0: a, y1: b };
+      y2 = { view: w.view2, label: w.display.y2Label ?? rightUnits(w) };
+    } else w.view2 = null;
     const markers = [], hlines = [], vlines = [];
     for (const c of w.children) {
       const cw2 = S.wins.get(c);
@@ -547,17 +570,19 @@
     const ctx = w.ctx;
     ctx.fillStyle = th.plotBg; ctx.fillRect(0, 0, cw, ch);
     // persistence traces drawn with reduced opacity
+    const t0c = clockOf(w);
     const opt = { traces: [], view: w.view, logX: w.display.logX, logY: w.display.logY,
-      xLabel: w.display.xLabel ?? (d.xUnit === 's' ? 'sec' : d.xUnit || ''), yLabel: w.display.yLabel ?? (d.yUnit || ''),
+      xLabel: xTitle(w, d.xUnit === 's' ? 'sec' : d.xUnit || ''), yLabel: w.display.yLabel ?? (d.yUnit || ''),
       cursor: dec ? Object.assign({}, w.cursor, { label: dec.label }) : w.cursor, cursorLines: dec && dec.lines, pinCursor: dec && dec.pin, selection: w.selection, markers, hlines, vlines, bands: d.bands,
-      xFormat: w.display.absTime && d.t0abs != null && d.xUnit === 's' ? absTimeFormatter(d.t0abs, w.view.x1 - w.view.x0) : null };
+      xTime: t0c != null ? { t0: t0c } : null, y2 };
     if (root.PICK) opt.picks = root.PICK.marks(w, d); // Value picker points
-    const look = w.display.look;
-    if (look) { // graph style: hidden axes, title, legend (this window and its overlays)
-      if (look.showAxes === false) opt.showAxes = false;
-      if (look.title) opt.title = look.title;
-      if (look.legend) opt.legend = [{ label: w.label + ' ' + w.title, color }].concat(w.display.overlays.map((id, i) => { const o = S.wins.get(id); return o && { label: o.label + ' ' + o.title, color: th.overlay[i % th.overlay.length] }; }).filter(Boolean));
-    }
+    const look = w.display.look || {};
+    // graph style: hidden axes, title, legend (this window and its overlays). With a right Y axis the legend is on
+    // unless switched off there, as it tells which signal belongs to which axis.
+    if (look.showAxes === false) opt.showAxes = false;
+    if (look.title) opt.title = look.title;
+    if (look.legend || (y2 && look.legend !== false)) opt.legend = [{ label: w.label + ' ' + w.title, color }].concat(w.display.overlays.map((id, i) => { const o = S.wins.get(id);
+      return o && { label: o.label + ' ' + o.title + (onRight.has(id) ? ' (right axis)' : ''), color: th.overlay[i % th.overlay.length] }; }).filter(Boolean));
     const fadeTraces = traces.filter(t => t._fade), mainTraces = traces.filter(t => !t._fade);
     opt.traces = mainTraces;
     if (fadeTraces.length) {
@@ -620,7 +645,8 @@
     const opt = { sg: d.sg, view: w.view, zRange: z, zFixed: !!w.display.zFixed, db: !!w.display.meshDb, palette: w.display.palette, invert: w.display.invert,
       yaw: w.display.meshYaw, pitch: w.display.meshPitch, zoom: w.display.meshZoom, fast: !!w.meshDragging, hover: w.meshHover,
       colorbar: w.display.colorbar, freqDown: S.settings.freqDown, enhanceLow: w.display.enhanceLow,
-      cursor: w.display.crosshair && w.fixedCursor3 ? w.fixedCursor3 : null, xLabel: w.display.xLabel ?? (d.xUnit || 's'), yLabel: w.display.yLabel ?? 'Hz' };
+      cursor: w.display.crosshair && w.fixedCursor3 ? w.fixedCursor3 : null, xLabel: xTitle(w, d.xUnit || 's'), yLabel: w.display.yLabel ?? 'Hz' };
+    const t0c = clockOf(w); if (t0c != null) opt.xTime = { t0: t0c }; // clock time (spectrogram view; the mesh keeps seconds)
     w.lay = w.display.mode === 'mesh' ? PLOT.drawWaterfall(w.ctx, cw, ch, th, opt) : PLOT.drawSpectrogram(w.ctx, cw, ch, th, opt);
     w.stInfo.textContent = w.error ? '⚠ ' + w.error : `${d.sg.rows.length} segments × ${d.sg.bins} bins · ${d.sg.segLen} pts · Δf ${fmtV(d.sg.df)} Hz · Δt ${fmtV(d.sg.dt)} s · ${w.display.mode === 'mesh' ? 'mesh: drag to turn, wheel to zoom, double-click to reset (F3 for spectrogram)' : 'spectrogram (F2 for mesh)'}`;
   }
@@ -657,12 +683,30 @@
     else w.stInfo.textContent = '';
   }
 
-  function absTimeFormatter(t0abs, span) {
-    return v => {
-      const dt = new Date(t0abs + v * 1000), p = n => String(n).padStart(2, '0');
-      const base = `${p(dt.getHours())}:${p(dt.getMinutes())}:${p(dt.getSeconds())}`;
-      return span < 10 ? base + '.' + String(dt.getMilliseconds()).padStart(3, '0') : span > 86400 ? `${dt.getMonth() + 1}/${dt.getDate()} ${base}` : base;
-    };
+  // Clock time (Edit ▸ Axes settings ▸ Time axis, or Edit ▸ Show absolute time on X-axis): the time of day instead of
+  // seconds on the X axis of a time window whose signal knows when 0 s was (data.t0abs, ms since 1970). Not on a
+  // logarithmic X axis or in the mesh view. Returns t0abs, or null when the window shows seconds.
+  function clockOf(w) {
+    const d = w && w.data;
+    if (!w.display.absTime || !d || d.t0abs == null || d.xUnit !== 's') return null;
+    if (w.kind === '1d') return w.display.logX ? null : d.t0abs;
+    if (w.kind === '3d') return w.display.mode === 'mesh' ? null : d.t0abs;
+    return null;
+  }
+  // X position as text: 14:30:05.250 (to the sample: up to ms; with the date when the view spans more than a day)
+  // in clock time, otherwise the number and its unit
+  function xText(w, d, x) {
+    const t0 = clockOf(w);
+    if (t0 == null) return (root.NUMFMT || fmtV)(x) + unitStr(d.xUnit);
+    const step = d.dx || (d.sg && d.sg.dt) || 0.001;
+    return PLOT.clockText(t0 + x * 1000, Math.ceil(-Math.log10(step) - 1e-9), w.view.x1 - w.view.x0 > 86400);
+  }
+  // the X axis title: the one set in Axes settings, else the unit; in clock time the date(s) and time zone ("s" and
+  // "sec", the unit's own titles, count as not set)
+  function xTitle(w, unitTitle) {
+    const t0 = clockOf(w), own = w.display.xLabel;
+    if (t0 != null && (own == null || own === 's' || own === 'sec')) return PLOT.clockTitle(t0, w.view.x0, w.view.x1);
+    return own ?? unitTitle;
   }
   function drawTextBox(ctx, r, text, th) {
     const lines = String(text).split('\n').slice(0, 40);
@@ -827,7 +871,7 @@
     const k = Math.max(0, Math.min(sg.bins - 1, Math.round((y - (sg.f0 || 0)) / sg.df)));
     w.fixedCursor3 = { x: best.t, y: (sg.f0 || 0) + k * sg.df }; w.display.crosshair = true;
     const lin = w.display.mode === 'mesh' && !w.display.meshDb, a = Math.pow(10, best.v[k] / 20);
-    w.stCursor.textContent = `cursor: t ${fmtV(best.t)} ${w.data.xUnit || 's'} · f ${fmtV(w.fixedCursor3.y)} Hz · ${lin ? 'amplitude ' + fmtV(a) : fmtV(best.v[k]) + ' dB'}`;
+    w.stCursor.textContent = `cursor: t ${xText(w, Object.assign({ xUnit: 's' }, w.data), best.t)} · f ${fmtV(w.fixedCursor3.y)} Hz · ${lin ? 'amplitude ' + fmtV(a) : fmtV(best.v[k]) + ' dB'}`;
     for (const c of w.children) {
       const cw = S.wins.get(c), p = cw && cw.op && cw.op.params;
       if (!cw || cw.frozen || cw.op.type !== 'slice' || !p.follow) continue;
@@ -878,7 +922,7 @@
       const d = w.data, rows = d.sg.rows; let best = rows[0];
       for (const r of rows) if (Math.abs(r.t - x) < Math.abs(best.t - x)) best = r;
       const k = Math.max(0, Math.min(d.sg.bins - 1, Math.round((y - (d.sg.f0 || 0)) / d.sg.df)));
-      w.stCursor.textContent = w.display.mode === 'mesh' ? '' : `t ${fmtV(best.t)} s · f ${fmtV((d.sg.f0 || 0) + k * d.sg.df)} Hz · ${fmtV(best.v[k])} dB`;
+      w.stCursor.textContent = w.display.mode === 'mesh' ? '' : `t ${xText(w, d, best.t)} · f ${fmtV((d.sg.f0 || 0) + k * d.sg.df)} Hz · ${fmtV(best.v[k])} dB`;
       return;
     }
     if (w.kind !== '1d') return;
@@ -887,7 +931,7 @@
       const v = valueAt(w.data, x);
       if (!v) return;
       const d = w.data, sampleMode = w.display.sampleUnits && !d.x;
-      w.stCursor.textContent = (sampleMode ? `#${v.i}` : `x ${fmtV(v.x)}${unitStr(d.xUnit)}`) + ` · y ${fmtV(v.y)}${unitStr(d.yUnit)}`;
+      w.stCursor.textContent = (sampleMode ? `#${v.i}` : clockOf(w) != null ? 't ' + xText(w, d, v.x) : `x ${fmtV(v.x)}${unitStr(d.xUnit)}`) + ` · y ${fmtV(v.y)}${unitStr(d.yUnit)}`;
       w.cursor = { x: v.x, y: v.y };
       requestRender(w);
     }
@@ -1197,7 +1241,7 @@
         id: w.id, kind: w.kind, title: w.title, op: w.op, parents: w.parents, frozen: w.frozen, rect: w.rect(),
         display: Object.assign({}, w.display), view: w.autoX ? null : { x0: w.view.x0, x1: w.view.x1 }, sourceType: w.source && w.source.type,
         data: (withData && w.kind === '1d' && w.data && w.data.y && (!w.op || w.frozen)) ? {
-          y: IO.f32ToB64(w.data.y), x: w.data.x ? IO.f32ToB64(w.data.x) : null, x0: w.data.x0, dx: w.data.dx, xUnit: w.data.xUnit, yUnit: w.data.yUnit } : null
+          y: IO.f32ToB64(w.data.y), x: w.data.x ? IO.f32ToB64(w.data.x) : null, x0: w.data.x0, dx: w.data.dx, xUnit: w.data.xUnit, yUnit: w.data.yUnit, t0abs: w.data.t0abs } : null
       }))
     };
   }
@@ -1215,7 +1259,8 @@
     for (const s of ws.windows) {
       const parents = (s.parents || []).map(p => map.get(p)).filter(Boolean);
       let data = null;
-      if (s.data) data = { y: Float64Array.from(IO.b64ToF32(s.data.y)), x: s.data.x ? Float64Array.from(IO.b64ToF32(s.data.x)) : undefined, x0: s.data.x0, dx: s.data.dx, xUnit: s.data.xUnit, yUnit: s.data.yUnit };
+      if (s.data) data = { y: Float64Array.from(IO.b64ToF32(s.data.y)), x: s.data.x ? Float64Array.from(IO.b64ToF32(s.data.x)) : undefined, x0: s.data.x0, dx: s.data.dx, xUnit: s.data.xUnit, yUnit: s.data.yUnit,
+        t0abs: s.data.t0abs ?? undefined }; // the recording's start (clock time); workspaces before 1.26.1202 lack it
       let op = s.op;
       if (op && op.type === 'calc') {
         op = { type: 'calc', params: Object.assign({}, op.params, { expr: op.params.expr.replace(/\bW(\d+)\b/gi, (m, n) => 'W' + (map.get(+n) || n)) }) };
@@ -1230,6 +1275,11 @@
       w.updateTitle();
       map.set(s.id, w.id);
       if (w.op && !w.frozen) queueCompute(w); else afterData(w);
+    }
+    // overlays and the right Y axis name windows by number: the numbers they have now
+    const renum = ids => (ids || []).map(id => map.get(id)).filter(id => id != null);
+    for (const w of S.wins.values()) if (w.display.overlays && w.display.overlays.length) {
+      w.display.overlays = renum(w.display.overlays); w.display.right = renum(w.display.right); requestRender(w);
     }
     const last = [...S.wins.values()].pop(); if (last) activate(last);
     emit();
@@ -1329,7 +1379,7 @@
     setViewX, resetView, zoom, pan, fitX, extentX, arrange, organizeSoon, toggleMax, openSignal, openXY, copyVisible, replaceSourceData,
     playSound, playSilent, stopPlayback, startAcquisition, stopAcquisition, restartAcquisition, resetAcquisition, afterData, emit, serialize, loadWorkspace, toolFromWindow, applyTool,
     saveSettings, applyTheme, readTheme, isDark, toggleDark, setWindowStyle, WINDOW_STYLES, valueAt, related, peaksOf, setPeaks, onChange: f => S.listeners.add(f), DEFAULT_SETTINGS, isOpen,
-    setCursor3, moveCursor3, toggleCursor3,
+    setCursor3, moveCursor3, toggleCursor3, clockOf, xText, rightOverlays, rightUnits,
     tabs: { init: initTabs, list: () => tabs, current: () => curTab, add: addTab, select: selectTab, close: closeTab, rename: renameTab, step: stepTab,
       forFile: tabForFile, serialize: serializeTabs, load: loadTabs } };
 })(window);

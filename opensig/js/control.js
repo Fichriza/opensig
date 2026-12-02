@@ -936,10 +936,12 @@
     for (let i = 0; i < n; i++) lines.push(ws.map(w => { const d = w.data; if (i >= d.y.length) return xy ? ';' : ''; const y = f(d.y[i]); return xy ? `${f(d.x ? d.x[i] : d.x0 + i * d.dx)};${y}` : y; }).join(';'));
     download('signals.csv', lines.join('\r\n') + '\r\n', 'text/csv');
   }
-  function combine(ws, stacked) { // new window showing the first selected signal with the others as overlays / stacked
-    const [a, ...rest] = ws;
+  // new window showing the first selected signal with the others as overlays / stacked; an overlay in another unit
+  // than the first signal goes on the right Y axis, with its own scale
+  function combine(ws, stacked) {
+    const [a, ...rest] = ws, unit = x => (x.data && x.data.yUnit) || '';
     const w = APP.createWindow({ kind: '1d', title: (stacked ? 'Signals: ' : 'Overlay: ') + ws.map(x => x.label).join(', '), op: { type: 'calc', params: { expr: 'W' + a.id } }, parents: [a.id],
-      display: { overlays: rest.map(x => x.id), stacked } });
+      display: { overlays: rest.map(x => x.id), right: rest.filter(x => unit(x) !== unit(a)).map(x => x.id), stacked } });
     APP.requestRender(w);
   }
   function average(ws) {

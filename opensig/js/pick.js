@@ -46,7 +46,10 @@
     const v = APP.valueAt(d, x);
     return { x: v ? v.x : x, mode: m === 'interp' ? 'sample' : m };
   }
-  function labelOf(d, p, k) { return `P${k + 1}  ${nf(p.x)}${unit(d.xUnit)} | ${nf(yOf(d, p))}${unit(d.yUnit)}`; }
+  function labelOf(d, p, k, w) { // in clock time (Axes settings) the X position is the time of day
+    const x = w && APP.clockOf && APP.clockOf(w) != null ? APP.xText(w, d, p.x) : nf(p.x) + unit(d.xUnit);
+    return `P${k + 1}  ${x} | ${nf(yOf(d, p))}${unit(d.yUnit)}`;
+  }
   const kindOf = p => p.auto === 'valley' ? ' ▼' : p.auto ? ' ▲' : ''; // a picked peak or valley
 
   // points for the graph (called from the window's render); a picked peak gets a short tag – the peak annotation shows
@@ -55,7 +58,7 @@
     const ps = w.display.picks; if (!ps || !ps.length || !d || !d.y) return null;
     return ps.map((p, k) => {
       const on = !!(sel && sel.w === w.id && sel.i === k), short = p.auto && !on;
-      return { x: p.x, y: yOf(d, p), label: short ? null : labelOf(d, p, k), tag: short ? 'P' + (k + 1) : null, tagUp: p.auto === 'valley', sel: on };
+      return { x: p.x, y: yOf(d, p), label: short ? null : labelOf(d, p, k, w), tag: short ? 'P' + (k + 1) : null, tagUp: p.auto === 'valley', sel: on };
     }).filter(m => isFinite(m.y));
   }
 
@@ -246,7 +249,7 @@
   function listOf(w) {
     const ps = w.display.picks, d = w.data; if (!ps || !ps.length || !d || !d.y) return [];
     const g5 = v => isFinite(v) ? String(Number(v.toPrecision(5))) : '—'; // compact form for the Control window
-    return ps.map((p, k) => { const y = yOf(d, p); return { k, x: p.x, y, text: labelOf(d, p, k) + kindOf(p), short: `P${k + 1}${kindOf(p)} ${g5(p.x)}${unit(d.xUnit)} | ${g5(y)}`, sel: !!(sel && sel.w === w.id && sel.i === k) }; });
+    return ps.map((p, k) => { const y = yOf(d, p); return { k, x: p.x, y, text: labelOf(d, p, k, w) + kindOf(p), short: `P${k + 1}${kindOf(p)} ${g5(p.x)}${unit(d.xUnit)} | ${g5(y)}`, sel: !!(sel && sel.w === w.id && sel.i === k) }; });
   }
   root.PICK = { marks, down, move, up, toggle: toggleMode, table: showTable, rows, listOf, select, remove, clear: clearWindow, text: asText, active: () => mode, peaks: syncPeaks, MAXPEAKS };
 })(window);

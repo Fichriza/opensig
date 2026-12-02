@@ -610,6 +610,26 @@
     APP.requestRender(w); w.parents.forEach(p => S.wins.get(p) && APP.requestRender(S.wins.get(p)));
   }
 
+  // Time axis of a time window (Axes settings): seconds, or clock time counted from the recording's start (data.t0abs,
+  // from the file or the live input, or typed here). The start belongs to the recording: a new one goes to every window
+  // of it (APP.related), like Edit ▸ Edit signal time…; seconds or clock time is the window's own choice.
+  function timeAxisFields(w) {
+    if (!w.data || w.data.xUnit !== 's') return [];
+    const t0 = w.data.t0abs, clock = v => v.xTime === 'clock';
+    return [
+      { key: 'xTime', label: 'Time axis', type: 'select', options: [['s', 'Seconds'], ['clock', 'Clock time (date and time of day)']], value: w.display.absTime && t0 != null ? 'clock' : 's' },
+      { key: 'start', label: 'Recording start (the time at 0 s)', type: 'text', value: t0 != null ? PLOT.clockText(t0, 3, true) : '', show: clock,
+        hint: t0 != null ? 'Changing it changes the clock time of every window of this recording.' : 'This signal has no start time: enter it, as 2026-12-02 14:30:05.250.' }];
+  }
+  const timeAxisProblem = v => v.xTime === 'clock' && isNaN(PLOT.clockParse(v.start)) ? 'Enter the recording start as a date and time, as 2026-12-02 14:30:05 (the seconds and their fraction may be left out).' : null;
+  function applyTimeAxis(w, v) {
+    if (!('xTime' in v)) return;
+    w.display.absTime = v.xTime === 'clock';
+    const t = w.display.absTime ? PLOT.clockParse(v.start) : NaN;
+    if (isNaN(t) || t === w.data.t0abs) return;
+    for (const x of APP.related(w)) if (x.data && x.data.xUnit === 's') { x.data = Object.assign({}, x.data, { t0abs: t }); APP.requestRender(x); }
+  }
+
   async function axesDialog() {
     const w = need();
     if (w.kind === '3d') {
@@ -618,29 +638,53 @@
         { key: 'auto', label: 'Auto', type: 'check', value: !w.display.zFixed },
         { key: 'min', label: 'Min (dB)', type: 'number', value: +z[0].toFixed(1), show: v => !v.auto },
         { key: 'max', label: 'Max (dB)', type: 'number', value: +z[1].toFixed(1), show: v => !v.auto },
+        ...timeAxisFields(w),
+        { type: 'info', label: 'Clock time shows in the spectrogram view; the mesh view (F2) keeps seconds.', show: v => v.xTime === 'clock' },
         { key: 'xLabel', label: 'X label', type: 'text', value: w.display.xLabel ?? '' },
         { key: 'yLabel', label: 'Y label', type: 'text', value: w.display.yLabel ?? '' }],
-        validate: v => !v.auto && !(v.max > v.min) ? 'Max must be larger than min' : null });
+        validate: v => !v.auto && !(v.max > v.min) ? 'Max must be larger than min' : timeAxisProblem(v) });
       if (!v) return;
       w.display.zFixed = v.auto ? null : [v.min, v.max]; w.display.xLabel = v.xLabel || null; w.display.yLabel = v.yLabel || null;
+      applyTimeAxis(w, v);
       return APP.requestRender(w);
     }
     if (w.kind !== '1d') throw new Error('Axes settings apply to signal windows.');
     const d = w.display;
     const v = await dialog({ title: 'Axes settings – ' + w.label, fields: [
       { type: 'section', label: 'X-axis' },
-      { key: 'logX', label: 'Logarithmic X-axis', type: 'check', value: d.logX },
+      ...timeAxisFields(w),
+      { key: 'logX', label: 'Logarithmic X-axis', type: 'check', value: d.logX, show: v => v.xTime !== 'clock' },
       { key: 'xLabel', label: 'X label', type: 'text', value: d.xLabel ?? (w.data.xUnit || '') },
+      { type: 'info', label: 'In clock time, the X label "s" shows the date and time zone instead.', show: v => v.xTime === 'clock' },
       { type: 'section', label: 'Y-axis' },
       { key: 'fixed', label: 'Fixed min/max (no auto-scale)', type: 'check', value: !!d.fixedY },
       { key: 'min', label: 'Min', type: 'number', value: d.fixedY ? d.fixedY.min : +w.view.y0.toPrecision(4), show: v => v.fixed },
       { key: 'max', label: 'Max', type: 'number', value: d.fixedY ? d.fixedY.max : +w.view.y1.toPrecision(4), show: v => v.fixed },
       { key: 'logY', label: 'Logarithmic Y-axis', type: 'check', value: d.logY },
-      { key: 'yLabel', label: 'Y label', type: 'text', value: d.yLabel ?? (w.data.yUnit || '') }],
-      validate: v => v.fixed && !(v.max > v.min) ? 'Max must be larger than min' : v.fixed && v.logY && v.min <= 0 ? 'Logarithmic axis needs min > 0' : null });
+      { key: 'yLabel', label: 'Y label', type: 'text', value: d.yLabel ?? (w.data.yUnit || '') },
+      ...rightAxisFields(w)],
+      validate: v => v.fixed && !(v.max > v.min) ? 'Max must be larger than min' : v.fixed && v.logY && v.min <= 0 ? 'Logarithmic axis needs min > 0'
+        : v.fixed2 && !(v.max2 > v.min2) ? 'Right Y-axis: max must be larger than min' : timeAxisProblem(v) });
     if (!v) return;
-    Object.assign(d, { logX: v.logX, logY: v.logY, xLabel: v.xLabel, yLabel: v.yLabel, fixedY: v.fixed ? { min: v.min, max: v.max } : null, zoomY: null });
+    Object.assign(d, { logX: v.logX && v.xTime !== 'clock', logY: v.logY, xLabel: v.xLabel, yLabel: v.yLabel, fixedY: v.fixed ? { min: v.min, max: v.max } : null, zoomY: null });
+    if ('fixed2' in v) Object.assign(d, { fixedY2: v.fixed2 ? { min: v.min2, max: v.max2 } : null, y2Label: v.y2Label === rightUnitsOf(w) ? null : v.y2Label });
+    applyTimeAxis(w, v);
     APP.resetView(w);
+  }
+  // the right Y axis of Axes settings, when overlays are on it (Show signals as overlay…): fixed range and title; the
+  // title follows the units of its signals until another one is typed
+  const rightUnitsOf = w => APP.rightUnits(w);
+  function rightAxisFields(w) {
+    const d = w.display, ids = APP.rightOverlays(w);
+    if (!ids.length || d.stacked) return [];
+    const range = d.fixedY2 || (w.view2 && { min: +w.view2.y0.toPrecision(4), max: +w.view2.y1.toPrecision(4) }) || { min: -1, max: 1 };
+    return [
+      { type: 'section', label: 'Right Y-axis' },
+      { type: 'info', label: 'For ' + ids.map(id => S.wins.get(id).label).join(', ') + '. Show signals as overlay… chooses which signals use it.' },
+      { key: 'fixed2', label: 'Fixed min/max (no auto-scale)', type: 'check', value: !!d.fixedY2 },
+      { key: 'min2', label: 'Min', type: 'number', value: range.min, show: v => v.fixed2 },
+      { key: 'max2', label: 'Max', type: 'number', value: range.max, show: v => v.fixed2 },
+      { key: 'y2Label', label: 'Right Y label', type: 'text', value: d.y2Label ?? rightUnitsOf(w) }];
   }
 
   async function properties() {
@@ -724,12 +768,23 @@
     if (v) APP.derive(w, 'extract', v);
   }
 
+  // other signals drawn in the active window: on its Y axis (left), or on a second Y axis on the right with its own
+  // scale, for a signal of another unit or size (display.right)
   async function overlayDialog() {
     const w = need('1d'), others = [...S.wins.values()].filter(o => o !== w && o.kind === '1d');
     if (!others.length) throw new Error('No other signal windows to overlay.');
-    const v = await dialog({ title: 'Show signals as overlay in ' + w.label, fields: others.map(o => ({ key: 'w' + o.id, label: `${o.label} – ${o.title}`, type: 'check', value: w.display.overlays.includes(o.id) })) });
+    const unit = o => o.data && o.data.yUnit ? ` (${o.data.yUnit})` : '', right = w.display.right || [];
+    const v = await dialog({ title: 'Show signals as overlay in ' + w.label,
+      intro: `Draws other signals in ${w.label}${unit(w)}. On the left Y-axis they share its scale; on the right Y-axis they get their own, for a signal of another unit or size.`,
+      fields: others.map(o => ({ key: 'w' + o.id, label: `${o.label} – ${o.title}${unit(o)}`, type: 'select',
+        options: [['', 'Not shown'], ['left', 'Left Y-axis'], ['right', 'Right Y-axis']],
+        value: !w.display.overlays.includes(o.id) ? '' : right.includes(o.id) ? 'right' : 'left' })) });
     if (!v) return;
+    const before = APP.rightOverlays(w).join();
     w.display.overlays = others.filter(o => v['w' + o.id]).map(o => o.id);
+    w.display.right = others.filter(o => v['w' + o.id] === 'right').map(o => o.id);
+    // other signals on the right: the range and title set in Axes settings were for the ones before
+    if (APP.rightOverlays(w).join() !== before) { w.display.fixedY2 = null; w.display.y2Label = null; }
     w.autoY = true; APP.requestRender(w);
   }
 

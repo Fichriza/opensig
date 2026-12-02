@@ -79,6 +79,68 @@
     return String(+v.toPrecision(3));
   }
 
+  /* ---------- Clock time on the X axis (Edit ▸ Axes settings ▸ Time axis) ---------- */
+  // The X values are seconds after t0 (ms since 1970, as in Date). Ticks fall on round times of day in this computer's
+  // time zone: every 1, 2 or 5 ms … 0.5 s, 1, 2, 5, 10, 15 or 30 s or minutes, 1, 2, 3, 6 or 12 hours, or 1, 2, 7 or 30
+  // days, the smallest step whose labels fit. Midnight is labelled with its date.
+  const TIME_STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800,
+    3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 2592000];
+  const pad2 = n => String(n).padStart(2, '0');
+  const dateText = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  // the ticks of one step: v (s) where the local time t0 + v is a whole multiple of the step
+  function timeTicks(lo, hi, t0, step) {
+    if (!(hi > lo)) return [lo];
+    let a = t0 / 1000 - new Date(t0 + lo * 1000).getTimezoneOffset() * 60; // local clock seconds at 0 s
+    if (step <= 86400) a -= Math.floor(a / 86400) * 86400;                   // within a day, so no precision is lost
+    const out = [];
+    for (let k = Math.ceil((a + lo) / step - 1e-9); out.length <= 1000; k++) { const v = k * step - a; if (v > hi + step * 1e-9) break; out.push(v); }
+    return out;
+  }
+  // tick label for a step: 2026-12-02 (days, midnight), 14:30, 14:30:05, 14:30:05.25
+  function timeLabel(ms, step) {
+    const d = new Date(Math.round(ms));
+    if (step >= 86400 || (!d.getHours() && !d.getMinutes() && !d.getSeconds() && !d.getMilliseconds())) return dateText(d);
+    const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    if (step >= 60) return hm;
+    const hms = hm + ':' + pad2(d.getSeconds());
+    return step >= 1 ? hms : hms + '.' + String(d.getMilliseconds()).padStart(3, '0').slice(0, step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
+  }
+  // the step and ticks for an axis lo…hi of width px: at most maxIntervals, labels at least 14 px apart (ctx: font set)
+  function timeAxis(ctx, lo, hi, width, t0, maxIntervals) {
+    let pick = null;
+    for (const s of TIME_STEPS) {
+      if ((hi - lo) / s > maxIntervals) continue;
+      const ticks = timeTicks(lo, hi, t0, s), lw = Math.max(0, ...ticks.map(v => ctx.measureText(timeLabel(t0 + v * 1000, s)).width));
+      pick = { ticks, step: s };
+      if (s / (hi - lo) * width >= lw + 14) break;
+    }
+    if (!pick) { const s = TIME_STEPS[TIME_STEPS.length - 1]; pick = { ticks: timeTicks(lo, hi, t0, s), step: s }; }
+    return { ticks: pick.ticks, step: pick.step, label: v => timeLabel(t0 + v * 1000, pick.step) };
+  }
+  // a clock-time label (tx set) is left out when it would be cut by the window's edge; number labels are always drawn
+  const labelFits = (ctx, tx, text, px, r) => { if (!tx) return true; const hw = ctx.measureText(text).width / 2; return px - hw >= 0 && px + hw <= r.x + r.w + 3; };
+  // the axis title: the date (or dates) of lo…hi and the time zone, "2026-12-02, UTC+07:00"
+  function clockTitle(t0, lo, hi) {
+    const a = new Date(t0 + lo * 1000), b = new Date(t0 + hi * 1000), z = -a.getTimezoneOffset();
+    const days = dateText(a) === dateText(b) ? dateText(a) : dateText(a) + ' to ' + dateText(b);
+    return `${days}, UTC${z < 0 ? '−' : '+'}${pad2(Math.floor(Math.abs(z) / 60))}:${pad2(Math.abs(z) % 60)}`;
+  }
+  // a readout: 14:30:05.250 with 0 to 3 decimals, and the date in front when asked
+  function clockText(ms, decimals = 3, withDate = false) {
+    const d = new Date(Math.round(ms)), dec = Math.max(0, Math.min(3, decimals));
+    const t = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` + (dec ? '.' + String(d.getMilliseconds()).padStart(3, '0').slice(0, dec) : '');
+    return withDate ? dateText(d) + ' ' + t : t;
+  }
+  // "2026-12-02 14:30:05.250" (or with T, seconds and their fraction optional) in local time → ms, NaN if not a date
+  function clockParse(text) {
+    const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,3})\d*)?)?\s*$/.exec(String(text || ''));
+    if (!m) return NaN;
+    const [y, mo, d, h, mi, s = 0, f = '0'] = m.slice(1).map((v, i) => i === 6 ? v : v === undefined ? undefined : +v);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return NaN;
+    const t = new Date(y, mo - 1, d, h, mi, s, +String(f || '0').padEnd(3, '0'));
+    return t.getDate() === d ? t.getTime() : NaN; // 2026-02-30 is not a date
+  }
+
   /* ---------- Coordinate mapping ---------- */
   function makeAxis(lo, hi, p0, p1, log) {
     if (log) {
@@ -137,9 +199,10 @@
   function drawAxesClassic(ctx, r, ax, ay, th, opt) {
     ctx.font = th.axisFont || th.font; ctx.lineWidth = 1;
     const tf = th.tickFactor || 1;
-    const xt = ax.log ? logTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 46 * tf))) : classicTicks(ax.lo, ax.hi, Math.max(2, Math.min(10, r.w / 55) * tf)); // at most 10 intervals
+    const tx = opt.xTime && !ax.log ? timeAxis(ctx, ax.lo, ax.hi, r.w, opt.xTime.t0, Math.max(2, Math.min(10, r.w / 55) * tf)) : null; // clock time
+    const xt = tx ? tx.ticks : ax.log ? logTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 46 * tf))) : classicTicks(ax.lo, ax.hi, Math.max(2, Math.min(10, r.w / 55) * tf)); // at most 10 intervals
     const yt = ay.log ? logTicks(ay.lo, ay.hi, Math.max(2, Math.floor(r.h / 28 * tf))) : classicTicks(ay.lo, ay.hi, Math.max(2, Math.min(10, r.h / 22) * tf));
-    const fx = v => ax.log ? fmtLog(v) : fmtTick(v, ax.hi - ax.lo, th.tickFmt), fy = v => ay.log ? fmtLog(v) : fmtTick(v, ay.hi - ay.lo, th.tickFmt);
+    const fx = tx ? tx.label : v => ax.log ? fmtLog(v) : fmtTick(v, ax.hi - ax.lo, th.tickFmt), fy = v => ay.log ? fmtLog(v) : fmtTick(v, ay.hi - ay.lo, th.tickFmt);
     const bottom = r.y + r.h + 0.5, left = r.x + 0.5, T = 9;
     const xs = xt.map(v => Math.round(ax.toPx(v)) + 0.5).filter(px => px > left && px <= r.x + r.w + 0.5);
     const ys = yt.map(v => Math.round(ay.toPx(v)) + 0.5).filter(py => py >= r.y && py < bottom);
@@ -152,7 +215,7 @@
     ctx.stroke(); ctx.lineWidth = 1;
     if (opt.showAxes === false) return;
     ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 5); }
+    if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1 && labelFits(ctx, tx, fx(v), px, r)) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 5); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fy(v), r.x - 6, py); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -171,9 +234,10 @@
     if (th.classic) return drawAxesClassic(ctx, r, ax, ay, th, opt);
     ctx.font = th.font; ctx.lineWidth = 1;
     const tf = th.tickFactor || 1;
-    const xt = ax.log ? logTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 46 * tf))) : niceTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 80 * tf)));
+    const tx = opt.xTime && !ax.log ? timeAxis(ctx, ax.lo, ax.hi, r.w, opt.xTime.t0, Math.max(2, Math.floor(r.w / 60 * tf))) : null; // clock time
+    const xt = tx ? tx.ticks : ax.log ? logTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 46 * tf))) : niceTicks(ax.lo, ax.hi, Math.max(2, Math.floor(r.w / 80 * tf)));
     const yt = ay.log ? logTicks(ay.lo, ay.hi, Math.max(2, Math.floor(r.h / 28 * tf))) : niceTicks(ay.lo, ay.hi, Math.max(2, Math.floor(r.h / 40 * tf)));
-    const fx = v => ax.log ? fmtLog(v) : fmtTick(v, ax.hi - ax.lo, th.tickFmt), fy = v => ay.log ? fmtLog(v) : fmtTick(v, ay.hi - ay.lo, th.tickFmt);
+    const fx = tx ? tx.label : v => ax.log ? fmtLog(v) : fmtTick(v, ax.hi - ax.lo, th.tickFmt), fy = v => ay.log ? fmtLog(v) : fmtTick(v, ay.hi - ay.lo, th.tickFmt);
     const xs = xt.map(v => Math.round(ax.toPx(v)) + 0.5).filter(px => px >= r.x && px <= r.x + r.w);
     const ys = yt.map(v => Math.round(ay.toPx(v)) + 0.5).filter(py => py >= r.y && py <= r.y + r.h);
     drawGrid(ctx, r, xs, ys, th, r.x, r.y + r.h);
@@ -183,7 +247,7 @@
     ctx.lineWidth = 1;
     if (opt.showAxes === false) return;
     ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 4); }
+    if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1 && labelFits(ctx, tx, fx(v), px, r)) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 4); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fy(v), r.x - 5, py); }
     ctx.fillStyle = th.muted; ctx.textBaseline = 'bottom'; ctx.textAlign = 'right';
@@ -217,6 +281,27 @@
       ctx.fillStyle = th.labelBg; ctx.fillRect(bx, by, tw, bh);
       ctx.strokeStyle = c; ctx.lineWidth = p.sel ? 2 : 1; ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, bh - 1);
       ctx.fillStyle = th.text; ctx.textAlign = 'left'; ctx.fillText(p.label, bx + 5, by + bh / 2 + 0.5);
+    }
+    ctx.restore();
+  }
+
+  // Right Y axis (overlays put on it in System control ▸ Show signals as overlay…): opt.y2 = {view: {y0, y1}, label}.
+  // Ticks and labels on the right edge, in the left axis' style; the grid stays the left axis'. RIGHT_PAD is the room
+  // it takes beside the plot.
+  const RIGHT_PAD = 64;
+  function drawRightAxis(ctx, r, ay2, th, opt) {
+    const y2 = opt.y2, tf = th.tickFactor || 1, classic = th.classic;
+    const yt = classic ? classicTicks(ay2.lo, ay2.hi, Math.max(2, Math.min(10, r.h / 22) * tf)) : niceTicks(ay2.lo, ay2.hi, Math.max(2, Math.floor(r.h / 40 * tf)));
+    const right = r.x + r.w + 0.5, T = classic ? 9 : 5, ys = yt.map(v => Math.round(ay2.toPx(v)) + 0.5).filter(py => py >= r.y && py <= r.y + r.h + 0.5);
+    ctx.save(); ctx.font = classic ? th.axisFont || th.font : th.font;
+    ctx.strokeStyle = th.axis; ctx.lineWidth = th.axisWidth || 1; ctx.beginPath();
+    ctx.moveTo(right, r.y); ctx.lineTo(right, r.y + r.h + 0.5);
+    for (const py of ys) { ctx.moveTo(right, py); ctx.lineTo(right - T, py); }
+    ctx.stroke(); ctx.lineWidth = 1;
+    if (opt.showAxes !== false) {
+      ctx.fillStyle = th.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (const v of yt) { const py = ay2.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fmtTick(v, ay2.hi - ay2.lo, th.tickFmt), right + 5, py); }
+      if (y2.label) { ctx.translate(right + RIGHT_PAD - 8, r.y + r.h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = classic ? th.text : th.muted; ctx.fillText(y2.label, 0, 0); }
     }
     ctx.restore();
   }
@@ -319,9 +404,11 @@
 
   function drawXY(ctx, w, h, th, opt) {
     ctx.fillStyle = th.plotBg; ctx.fillRect(0, 0, w, h);
-    const r = layout(w, h, opt, th), v = opt.view;
+    const r = layout(w, h, opt.y2 ? Object.assign({}, opt, { rightPad: RIGHT_PAD }) : opt, th), v = opt.view;
     const ax = makeAxis(v.x0, v.x1, r.x, r.x + r.w, opt.logX), ay = makeAxis(v.y0, v.y1, r.y + r.h, r.y, opt.logY);
+    const ay2 = opt.y2 ? makeAxis(opt.y2.view.y0, opt.y2.view.y1, r.y + r.h, r.y, false) : null; // right Y axis
     drawAxes(ctx, r, ax, ay, th, opt);
+    if (ay2) drawRightAxis(ctx, r, ay2, th, opt);
     ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     if (opt.bands) {
       ctx.font = th.font; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -336,7 +423,7 @@
       ctx.fillStyle = th.selection; ctx.fillRect(a, r.y, b - a, r.h);
     }
     ctx.restore();
-    for (const tr of opt.traces) drawTrace(ctx, r, ax, ay, tr);
+    for (const tr of opt.traces) drawTrace(ctx, r, ax, tr.axis === 'right' && ay2 ? ay2 : ay, tr);
     ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     ctx.font = th.font;
     for (const l of opt.hlines || []) {
@@ -406,7 +493,7 @@
     ctx.restore();
     if (opt.picks && opt.picks.length) drawPicks(ctx, r, ax, ay, th, opt.picks);
     drawTitleLegend(ctx, r, th, opt);
-    return { rect: r, ax, ay };
+    return { rect: r, ax, ay, ay2 };
   }
 
   /* ---------- Spectrogram (time × frequency image) ---------- */
@@ -687,6 +774,7 @@
     ctx.fillStyle = th.accent; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill(); ctx.lineWidth = 1;
   }
 
-  const PLOT = { PALETTES, lut, niceTicks, classicTicks, fmt, fmtTick, makeAxis, X_AXIS_H, drawXY, drawSpectrogram, drawWaterfall, drawGauge, indexRange };
+  const PLOT = { PALETTES, lut, niceTicks, classicTicks, fmt, fmtTick, makeAxis, X_AXIS_H, drawXY, drawSpectrogram, drawWaterfall, drawGauge, indexRange,
+    timeTicks, timeLabel, timeAxis, clockTitle, clockText, clockParse };
   if (typeof module !== 'undefined' && module.exports) module.exports = PLOT; else root.PLOT = PLOT;
 })(typeof window !== 'undefined' ? window : globalThis);
