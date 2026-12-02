@@ -773,7 +773,32 @@ ${EQ`r(n)=\frac{1}{c_w(n)}\sum_{m\in\text{bell}}s_1(f_m)\cos\frac{2\pi mn}{L}`}
 <p>Between the two correlation levels (0.9 down to 0.2 by default), the extremes ${M`\left|r(t_e)\right|`} – each refined by a parabola – decay as ${M`e^{-\sigma t}`}. A straight line through ${M`\ln\left|r(t_e)\right|`} gives ${M`\sigma`} (R² is the quality of this fit), and the zero crossings of ${M`r`}, half a period apart, give the damped frequency ${M`f_d`}:</p>
 ${EQ`\omega_d=2\pi f_d,\qquad\omega_n=\sqrt{\sigma^2+\omega_d^2},\qquad f=\frac{\omega_n}{2\pi},\qquad\zeta=\frac{\sigma}{\omega_n}`}
 ${NOTE('Damping from ambient data scatters: with a few minutes of record, expect about ±0.2–0.5 percentage points. Longer records (10–20 minutes or more, at least a few hundred periods of the lowest mode) give steadier values. The mode table is saved with the workspace.')}
-${SEE('geoanim', 'georun', 'georoving')}`),
+${SEE('geofe', 'geoanim', 'georun', 'georoving')}`),
+      T('geofe', 'Modes against a model', ['model', 'FE model', 'finite element', 'MIDAS', 'MIDAS Civil', 'eigenvalue', 'eigenvalue analysis', 'model modes', 'mode shape', 'MAC', 'cross MAC', 'frequency difference', 'theoretical modes', 'model updating', 'correlation'], `
+<p>The <b>Modes</b> tab compares the measured modes with the modes of a model, such as the MIDAS Civil model of the bridge: for each measured mode the model mode with the most similar shape, the difference of their frequencies, and the MAC between every measured and every model mode.</p>
+<h2>Getting the model modes</h2>
+<ol><li>Run the eigenvalue analysis of the model in MIDAS Civil and copy its result tables: the frequencies of the modes, and the mode shapes (node, mode, UX, UY, UZ). A table can also be saved as text, or pasted into a spreadsheet first.</li>
+<li>In the Geometry window's Modes tab, choose <b>Model modes…</b> and paste the tables, one after the other, into the box, or choose <b>Open file…</b>. The line under the box says what was found: the modes and their frequencies, the nodes with shapes, and how many measured DOFs are at those nodes.</li>
+<li><b>Use these modes</b> keeps them with the geometry, and so with the workspace.</li></ol>
+<p>The node numbers of the model must be those of the geometry. They are when the geometry was opened from the MIDAS model (${L('geofile')}), as MIDAS keeps its node numbers. Only the nodes of the geometry are kept.</p>
+<h2>What OpenSig reads</h2>
+<ul><li><b>Mode shapes</b>: a table whose heading has <i>Node</i> and <i>UX</i>, <i>UY</i>, <i>UZ</i> (or DX, DY, DZ, or U1, U2, U3), in any order. The mode comes from a <i>Mode</i> column ("1" or "Mode 1"), or from a line such as "Mode 1" above each block. Rotations are left out.</li>
+<li><b>Frequencies</b>: a table whose heading has <i>Mode</i> and a frequency in cycle/sec or Hz, in rad/sec, or the period in sec. A heading over two lines with the units in the second, as in a MIDAS output file, works too.</li>
+<li>Columns may be separated by tabs, semicolons, commas or spaces, and a decimal comma is read as a point. A table of X, Y, Z (node coordinates) is not taken for shapes.</li></ul>
+<h2>The comparison</h2>
+<p>At each measured DOF the model moves by ${M`\mathbf{u}\cdot\mathbf{e}`}: the motion ${M`\mathbf{u}`} of the DOF's node in the model along the DOF's direction ${M`\mathbf{e}`} (±R, ±T and ±A about the cylinder axis as in the animation). The MAC of a measured mode ${M`\boldsymbol{\varphi}_m`} and a model mode ${M`\boldsymbol{\varphi}_a`} uses the DOFs whose node is in the model:</p>
+${EQ`\mathrm{MAC}\left(\boldsymbol{\varphi}_m,\boldsymbol{\varphi}_a\right)=\frac{\left|\boldsymbol{\varphi}_m^H\boldsymbol{\varphi}_a\right|^2}{\left(\boldsymbol{\varphi}_m^H\boldsymbol{\varphi}_m\right)\left(\boldsymbol{\varphi}_a^T\boldsymbol{\varphi}_a\right)}`}
+<ul><li>The <b>pairs table</b> gives each measured mode a model mode: the pairs with the highest MAC first, each model mode once, down to a MAC of 0.5. Choose another model mode in the list to change a pair, or <i>none</i>; <b>Automatic pairs</b> undoes the choices. Identifying the modes again pairs them anew.</li>
+<li><b>Diff. %</b> is ${M`\left(f_{\text{measured}}-f_{\text{model}}\right)/f_{\text{model}}\times 100`}: positive when the measured frequency is higher.</li>
+<li>The <b>MAC table</b> holds every value: the measured modes in the rows, the model modes in the columns, the pairs framed.</li>
+<li>A model mode without a measured mode is listed under the pairs table. A mode that moves where there are no sensors, such as a lateral mode with vertical sensors only, has a MAC near 0 with every measured mode: these DOFs cannot measure it.</li>
+<li>Click a model mode (the buttons above the tables, or a column heading of the MAC table) to animate it: <i>Model mode shape</i> in the box above the view, with the model mode beside it. Click a row of the pairs table to animate the measured mode.</li>
+<li><b>Excel…</b> adds the sheets <i>Model comparison</i> and <i>Model MAC</i>.</li></ul>
+<h2>Good to know</h2>
+<ul><li>The MAC compares the shapes at the measured DOFs only. With few sensors, different modes can look alike there: the measured MAC matrix above shows how well the sensors tell the modes apart.</li>
+<li>A model mode is animated with the model's own values at every node it has; with <i>Move unmeasured nodes</i> on (${L('geostatic')}), the other nodes follow.</li></ul>
+<p>${P('Help', 'Examples', 'Bridge deck: measured modes against a model')} opens the deck of the first example with a model of it: the frequencies differ by about 5 %, and model mode 3 is lateral, which the vertical sensors cannot see.</p>
+${SEE('geomodes', 'geofile', 'geoanim')}`),
       T('georun', 'Running the finished model', ['run', '▶ Run', 'run model', 'edit model', 'mode buttons', 'finished model'], `
 <p>When the geometry and the channels are ready, press <b>▶ Run</b> (top left).</p>
 <p>OpenSig checks the model – it needs nodes and at least one open channel assigned to a node, and warns about channels without a node or with a closed window. Then it finds the modes in the singular values of the spectral matrix, estimates their frequency and damping (${L('geomodes')}) and animates the first one in a view as large as the window, without the editor.</p>

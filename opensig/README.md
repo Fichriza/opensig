@@ -251,6 +251,16 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
     correlation function with the fitted decay, copy as text, and an Excel workbook (Modes, MAC, Mode shapes, Info)
     written by `FORMATS.xlsx`. On the simulated deck, 20-minute records give unbiased damping (1.48–1.54 % for
     1.5 %, 1.09–1.22 % for 1.2 %); `GEOMATH.efdd` / `macMatrix` hold the math and `test/dsp.test.js` checks it.
+  - Model modes (Modes tab ▸ Model modes…, `js/femodes.js`): the frequencies and mode shapes of a model pasted or
+    opened as text: MIDAS Civil result tables, or any table with Node and UX/UY/UZ (DX…, U1…) and Mode, plus Mode with
+    a frequency in cycle/sec, Hz, rad/sec or the period; headers in any column order, a two-line header as in a MIDAS
+    output file, "Mode n" lines above blocks, tabs, semicolons, commas or spaces, decimal commas. Only the geometry's
+    nodes are kept (`params.fe`, saved with the workspace). The model's motion at each measured DOF (`u · e`, cylinder
+    directions too) gives the MAC with every measured mode; measured modes are paired greedily by the highest MAC (≥ 0.5,
+    each model mode once; a pair can be chosen by hand), with the frequency difference (measured − model) / model.
+    "Model mode shape" animates a model mode (unmeasured nodes follow). Excel adds *Model comparison* and *Model MAC*.
+    Example: Help ▸ Examples ▸ Bridge deck: measured modes against a model; `test/femodes.test.js` checks the reading
+    and the pairing.
   - Roving tests: a Setup number per channel (same number = recorded together). Auto assign numbers the setups, puts
     a later setup's reference windows on the earlier references' nodes and directions, and skips points already
     measured. Each setup gets its own spectra; the FDD peaks are picked on the average of the setups' normalised first

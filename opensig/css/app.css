@@ -590,6 +590,10 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .geo-mac th { font-weight: 600; color: var(--geo-muted); padding: 2px 5px; }
 .geo-mac td { padding: 2px 5px; text-align: center; color: var(--geo-ink); }
 .geo .geo-corr { height: 170px; cursor: default; }
+.geo-sub { font-weight: 600; margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--geo-line); }
+.geo-mac th.geo-click { cursor: pointer; text-decoration: underline; }
+.geo-chip.on:hover { color: #fff; } /* the chip being animated stays readable under the pointer */
+.geo-mac td.geo-pair { font-weight: 700; outline: 2px solid #1883d7; outline-offset: -2px; }
 .geo-tabs { flex: none; display: flex; border-bottom: 1px solid var(--geo-line); }
 .geo-tab { flex: 1; font: 11px var(--sans); padding: 5px 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--geo-ink); cursor: pointer; }
 .geo-tab.on { border-bottom-color: #1883d7; font-weight: 600; }

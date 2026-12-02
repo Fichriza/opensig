@@ -12,13 +12,16 @@
    auto-assign), Static (static nodes – supports that hold still in X, Y and / or Z – and whether the unmeasured nodes
    move: the smoothest motion through the measured and static nodes, geomath.js fillUnmeasured) and FDD. The channel windows are the node's parents, so it follows zoom and playback. Open… also reads
    MIDAS Civil models (.mct, .mcb: nodes, elements, structure groups).
-   Math and file formats: geomath.js. */
+   Model modes (Modes tab ▸ Model modes…): the frequencies and mode shapes of a model (MIDAS Civil result tables), paired
+   with the measured modes by MAC at the measured DOFs, with the frequency difference; "Model mode shape" animates one.
+   Math and file formats: geomath.js, femodes.js. */
 (function (root) {
   'use strict';
-  const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH;
+  const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH, FE = root.FEMODES;
   const S = APP.S, { h, toast, dialog, download } = UI;
   const views = new WeakMap();
-  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['defl', 'Deflection (from acceleration)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)']];
+  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['defl', 'Deflection (from acceleration)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)'], ['fe', 'Model mode shape']];
+  const phased = m => m === 'ods' || m === 'fdd' || m === 'fe'; // animated by phase, not in time
   const inTime = m => m === 'time' || m === 'defl'; // played sample by sample
   const RATES = [[0.001, '1/1000 real time'], [0.01, '1/100 real time'], [0.1, '1/10 real time'], [1, 'real time']];
   const TOOLS = [['select', 'Select / rotate'], ['add', 'Add points'], ['move', 'Move points'], ['lines', 'Draw lines'], ['surfaces', 'Draw surfaces']];
@@ -28,7 +31,8 @@
   const SUPPORT = '#8d6e63'; // static nodes
   const defaults = () => ({
     nodes: [], lines: [], surfaces: [], dofs: [], cyl: null, statics: [], // statics: [{node, dirs: 'XYZ' or a part}]
-    anim: { mode: 'off', freq: 0, ref: 0, scale: 1, speed: 1, rate: 0.01, playing: true, style: 'dwell', sweep: [0, 0] },
+    anim: { mode: 'off', freq: 0, ref: 0, scale: 1, speed: 1, rate: 0.01, playing: true, style: 'dwell', sweep: [0, 0], fe: 0 }, // fe: the model mode shown
+    fe: null, // model modes: { name, modes: [{ n, f, u: { node: [ux, uy, uz] } }], choice: { measured mode: model mode or -1 } }
     show: { labels: true, undeformed: true, surfaces: true, arrows: true, interp: true, legend: true }, // interp: unmeasured nodes move
     edit: { snap: 0, side: 420 },
     fdd: { nseg: 8 }, view: { yaw: -35, pitch: 25, zoom: 1, panX: 0, panY: 0 },
@@ -62,6 +66,11 @@
       queueMicrotask(() => { // the channel-dependent tabs follow the data, but never while a cell is being edited
         if ((v.tab === 'fdd' || v.tab === 'dofs' || v.tab === 'modes' || v.tab === 'defl') && !v.pane.contains(document.activeElement)) refreshSide(w, v);
         if (v.running && !v.issue) { spectra(w, v); v.modes = v.sv ? GM.peaks(v.sv[0], 10, 3).map(b => b * v.df) : []; buildBar(w, v); }
+        if (v.autoModes && v.chan.some(Boolean)) { // the model example opens on the Modes tab, the modes identified
+          v.autoModes = false;
+          try { identifyFromPeaks(w, v); } catch (e) { toast(e.message, 'err'); }
+          v.tab = 'modes'; buildTabs(w, v); refreshSide(w, v);
+        }
         if (v.autoPeak && v.chan.some(Boolean)) { // the example opens at the first mode
           v.autoPeak = false; spectra(w, v);
           const pk = v.sv ? GM.peaks(v.sv[0], 10, 3) : []; if (pk.length) { pickFreq(w, v, pk[0] * v.df); return; }
@@ -130,7 +139,9 @@
   /* ---------- motion of the nodes ---------- */
   // the displacement of every node at phase theta (ODS / FDD) or at the current sample (time)
   function displacements(w, v, theta) {
-    const p = P(w), a = p.anim; if (a.mode === 'off' || !v.chan) return null;
+    const p = P(w), a = p.anim;
+    if (a.mode === 'fe') return feDisplacements(w, v, theta);
+    if (a.mode === 'off' || !v.chan) return null;
     let val;
     if (a.mode === 'time') {
       if (!v.len || !(v.maxAbs > 0)) return null;
@@ -157,6 +168,20 @@
     });
     if (p.show.interp) GM.fillUnmeasured(p, disp, meas, { statics: p.statics, cache: v.motion || (v.motion = {}) });
     disp.fixed = a.mode === 'defl'; // drawn to one scale for the whole record, not stretched frame by frame
+    return disp;
+  }
+  // a model mode shape at phase theta: the model's motion of every node of this geometry it has, scaled so the largest
+  // is 1 (one scale for the whole cycle); the other nodes follow as unmeasured nodes do
+  function feDisplacements(w, v, theta) {
+    const p = P(w), md = p.fe && p.fe.modes[p.anim.fe];
+    if (!md) return null;
+    const ids = new Set(p.nodes.map(n => n.id)), here = Object.entries(md.u).filter(([id]) => ids.has(+id));
+    const big = Math.max(0, ...here.map(([, u]) => Math.hypot(...u)));
+    if (!(big > 0)) return null;
+    const c = Math.cos(theta ?? (v.theta || 0)), disp = new Map(), meas = new Map();
+    for (const [id, u] of here) { disp.set(+id, u.map(x => x / big * c)); meas.set(+id, [true, true, true]); }
+    if (p.show.interp) GM.fillUnmeasured(p, disp, meas, { statics: p.statics, cache: v.feMotion || (v.feMotion = {}) });
+    disp.fixed = true;
     return disp;
   }
 
@@ -323,7 +348,7 @@
       ctx.fillText(v.tool === 'add' ? 'Click to add points' : 'No geometry yet – generate a part in the Nodes tab, import UFF, or choose the "Add points" tool', W / 2, H / 2);
       axes(ctx, pr, H); info(w, v); return;
     }
-    const a = p.anim, statik = a.style === 'static' && (a.mode === 'ods' || a.mode === 'fdd');
+    const a = p.anim, statik = a.style === 'static' && phased(a.mode);
     const disp = displacements(w, v, statik ? 0 : undefined), amp = a.scale * 0.12 * b.R * 2;
     let maxMag = 0; if (disp) disp.forEach(u => { maxMag = Math.max(maxMag, Math.hypot(...u)); });
     if (disp && disp.fixed) maxMag = 1;
@@ -398,7 +423,7 @@
       if (p.show.labels) { ctx.fillStyle = on ? '#1883d7' : muted; ctx.fillText(n.name ? `${n.id} ${n.name}` : String(n.id), q.sx + 4, q.sy - 2); }
       v.screen.set(n.id, q);
     }
-    if (disp && p.show.legend) legend(ctx, W, H, ink, muted, disp.fixed && v.dfl ? v.dfl.max : null);
+    if (disp && p.show.legend) legend(ctx, W, H, ink, muted, a.mode === 'defl' && v.dfl ? v.dfl.max : null);
     axes(ctx, pr, H); info(w, v);
   }
   function axes(ctx, pr, H) {
@@ -430,6 +455,7 @@
     else if (v.issue) t = '⚠ ' + v.issue;
     else if (a.mode === 'time') t = v.len ? `t = ${fmt((Math.floor(v.idx) % v.len) / (v.fs || 1))} s` : 'Assign channels in the DOFs tab';
     else if (a.mode === 'defl') t = deflInfo(w, v);
+    else if (a.mode === 'fe') { const md = p.fe && p.fe.modes[a.fe]; t = md ? `Model mode ${md.n}${md.f ? ` at ${fmt(md.f)} Hz` : ''}${p.fe.name ? ` (${p.fe.name})` : ''}${a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : ''}` : 'No model modes: Modes tab ▸ Model modes…'; }
     else if (a.mode === 'ods' || a.mode === 'fdd') t = !p.dofs.length ? 'Assign channels in the DOFs tab' : sh ? `${modeNo(v, sh.f)}${a.mode === 'ods' ? 'ODS' : 'Mode shape'} at ${fmt(sh.f)} Hz${a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : a.playing ? '' : ` · phase ${Math.round((v.theta || 0) * 180 / Math.PI) % 360}°`}${a.style === 'sweep' ? ' · sweeping' : ''}` : 'Pick a frequency (FDD tab or the box above)';
     if (v.recording) t = '● Recording… ' + t;
     v.infoEl.textContent = t;
@@ -456,7 +482,7 @@
       if (inTime(a.mode)) v.idx = v.len ? (v.idx + dt * (v.fs || 1) * a.rate) % v.len : 0;
       else {
         v.theta = ((v.theta || 0) + dt * Math.PI * a.speed) % (2 * Math.PI);
-        if (a.style === 'sweep' && v.S) { // the frequency runs through the sweep range in 20 s at speed 1
+        if (a.style === 'sweep' && v.S && a.mode !== 'fe') { // the frequency runs through the sweep range in 20 s at speed 1
           const top = v.df * (v.S.bins - 1), lo = Math.max(v.df, Math.min(a.sweep[0] || v.df, top)), hi = a.sweep[1] > lo ? Math.min(a.sweep[1], top) : top;
           a.freq = a.freq < lo || a.freq >= hi ? lo : a.freq + dt * (hi - lo) / 20 * a.speed;
           if (v.freqIn && document.activeElement !== v.freqIn) v.freqIn.value = fmt(a.freq);
@@ -531,7 +557,7 @@
     v.bar.replaceChildren(); v.freqIn = null;
     if (v.running) v.bar.append(barBtn('✎ Edit model', 'Back to the editor: change the geometry and the channels', () => editModel(w, v)));
     else { const run = barBtn('▶ Run', 'Run the finished model: check it, find its modes and animate it in a large view', () => runModel(w, v)); run.classList.add('geo-run'); v.bar.append(run); }
-    const mode = sel(MODES, a.mode, 'geo-sel', 'What to animate');
+    const mode = sel(MODES.filter(m => m[0] !== 'fe' || (p.fe && p.fe.modes.length) || a.mode === 'fe'), a.mode, 'geo-sel', 'What to animate');
     mode.onchange = () => { a.mode = mode.value; v.shapeKey = null; buildBar(w, v); refreshSide(w, v); if (a.mode !== 'off') loop(w, v); draw(w, v); };
     v.bar.append(mode);
     if (a.mode !== 'off') {
@@ -563,6 +589,16 @@
       const sp = h('input', { type: 'range', min: 0.25, max: 4, step: 0.25, value: a.speed, title: 'Animation speed', class: 'geo-range' });
       sp.oninput = () => { a.speed = +sp.value; };
       v.bar.append(h('span', { class: 'geo-lab' }, 'Speed'), sp);
+    }
+    if (a.mode === 'fe' && p.fe && p.fe.modes.length) { // a model mode: which one, dwell or the two extremes, speed
+      if (!(a.fe >= 0 && a.fe < p.fe.modes.length)) a.fe = 0;
+      const ms = sel(p.fe.modes.map((m, j) => [j, `Model mode ${m.n}${m.f ? ': ' + fmt(m.f) + ' Hz' : ''}`]), a.fe, 'geo-sel', 'The model mode to animate');
+      ms.onchange = () => { a.fe = +ms.value; draw(w, v); if (v.tab === 'modes') refreshSide(w, v); };
+      const st = sel([['dwell', 'Dwell'], ['static', '0° / 180°']], a.style === 'static' ? 'static' : 'dwell', 'geo-sel', 'Dwell: animate the shape · 0°/180°: the two extremes, still');
+      st.onchange = () => { a.style = st.value; a.playing = a.style !== 'static'; buildBar(w, v); loop(w, v); draw(w, v); };
+      const sp = h('input', { type: 'range', min: 0.25, max: 4, step: 0.25, value: a.speed, title: 'Animation speed', class: 'geo-range' });
+      sp.oninput = () => { a.speed = +sp.value; };
+      v.bar.append(ms, st, h('span', { class: 'geo-lab' }, 'Speed'), sp);
     }
     if (inTime(a.mode)) {
       const rt = sel(RATES, a.rate, 'geo-sel', 'Playback speed'); rt.onchange = () => { a.rate = +rt.value; }; v.bar.append(rt);
@@ -1173,6 +1209,7 @@
       seconds: round6(Math.min(...groups.map(g => Math.min(...g.ys.map(y => y.length)))) / v.fs), fs: round6(v.fs), df: round6(g0.df), L: g0.S.L, seg: g0.S.seg,
       macMin: p.efdd.macMin, hi: p.efdd.hi, lo: p.efdd.lo, window: p.efdd.window };
     v.modeCorr = res.map(rs => rs[0].corr); v.modesOf = v.chan; v.modeSel = Math.min(v.modeSel || 0, Math.max(0, p.modes.length - 1));
+    if (p.fe) p.fe.choice = {}; // the modes are numbered anew: pairs chosen by hand no longer apply
     APP.emit();
     return p.modes;
   }
@@ -1184,8 +1221,8 @@
       btn('Settings…', () => efddDialog(w, v), 'Frequency resolution, MAC level and correlation range of the damping estimate'),
       btn('Copy', () => copyModes(w), 'Copy the table (tab-separated, for Excel or Word)'),
       btn('Excel…', () => exportModes(w, v), 'Save modes, MAC matrix, mode shapes and settings as an Excel workbook (.xlsx)')));
-    if (!p.dofs.length) { pane.append(h('p', { class: 'geo-hint' }, 'Assign the measured channels in the DOFs tab first.')); return; }
-    if (!ms.length) { pane.append(h('p', { class: 'geo-hint' }, 'Press "Identify modes" (or ▶ Run) to estimate the natural frequency and damping of each peak of the FDD tab. Zoom the FDD plot first to limit the range.')); return; }
+    if (!p.dofs.length) { pane.append(h('p', { class: 'geo-hint' }, 'Assign the measured channels in the DOFs tab first.')); feSection(w, v); return; }
+    if (!ms.length) { pane.append(h('p', { class: 'geo-hint' }, 'Press "Identify modes" (or ▶ Run) to estimate the natural frequency and damping of each peak of the FDD tab. Zoom the FDD plot first to limit the range.')); feSection(w, v); return; }
     const info = p.modesInfo;
     if (info) pane.append(h('p', { class: 'geo-hint' }, `${info.setups > 1 ? info.setups + ' setups, ' : ''}${info.channels} channels · ${fmt(info.seconds)} s at ${fmt(info.fs)} Hz · Δf ${fmt(info.df)} Hz (${info.seg} segments of ${info.L})` +
       (v.modesOf !== v.chan ? ` · from ${new Date(info.at).toLocaleString()} – press Identify modes to update` : '')));
@@ -1226,6 +1263,7 @@
         }))));
       pane.append(h('p', { class: 'geo-hint' }, 'MAC matrix of the mode shapes'), mt);
     }
+    feSection(w, v);
     // the selected mode's correlation function with the fitted decay
     const corr = v.modesOf === v.chan && v.modeCorr && v.modeCorr[v.modeSel];
     if (corr) {
@@ -1233,6 +1271,86 @@
       const cv = h('canvas', { class: 'geo-svd geo-corr' }); pane.append(cv);
       requestAnimationFrame(() => plotCorr(v, cv, corr));
     } else pane.append(h('p', { class: 'geo-hint' }, 'Press Identify modes to see the correlation functions.'));
+  }
+  /* ---------- model modes: their frequencies and shapes against the measured modes ---------- */
+  // a DOF's direction as a unit vector at its node (null: the DOF has no node in the geometry)
+  const dirOf = p => { const byId = new Map(p.nodes.map(n => [n.id, n])), cyl = cylOf(p); return d => { const n = byId.get(d.node); return n ? GM.dirVector(d.dir, n, cyl) : null; }; };
+  const compareFe = p => FE.compare(p.modes, p.fe.modes, p.dofs, dirOf(p), p.fe.choice || {});
+  const hz3 = f => f ? fmt(+f.toFixed(3)) : '–';
+  const macBg = x => `rgba(24,131,215,${(0.08 + 0.6 * x).toFixed(2)})`;
+  function showFe(w, v, j) { // animate model mode j
+    const a = P(w).anim; a.mode = 'fe'; a.fe = j;
+    if (a.style === 'sweep') a.style = 'dwell';
+    a.playing = a.style !== 'static'; buildBar(w, v); refreshSide(w, v); loop(w, v); draw(w, v);
+  }
+  function feSection(w, v) {
+    const p = P(w), pane = v.pane, fe = p.fe, ms = p.modes, a = p.anim, hint = t => pane.append(h('p', { class: 'geo-hint' }, t));
+    pane.append(h('p', { class: 'geo-sub' }, 'Model modes'), h('div', { class: 'geo-tools' },
+      btn('Model modes…', () => feDialog(w, v), 'Paste or open the natural frequencies and mode shapes of a model: MIDAS Civil result tables, or Node, Mode, UX, UY, UZ'),
+      ...(fe ? [btn('Remove', () => { p.fe = null; if (a.mode === 'fe') a.mode = 'off'; buildBar(w, v); refreshSide(w, v); draw(w, v); APP.emit(); }, 'Remove the model modes from this geometry')] : []),
+      ...(fe && Object.keys(fe.choice || {}).length ? [btn('Automatic pairs', () => { fe.choice = {}; refreshSide(w, v); APP.emit(); }, 'Pair every measured mode with the model mode of the highest MAC again')] : [])));
+    if (!fe || !fe.modes.length) { hint('Compare the measured modes with those of a model: paste its eigenvalue table and its mode shapes (Node, Mode, UX, UY, UZ) from MIDAS Civil, or open them as a text file. The node numbers must be those of this geometry, as they are when it was opened from the MIDAS model.'); return; }
+    const c = compareFe(p), missing = [...new Set(c.missing.filter(n => n != null))];
+    hint(`${fe.modes.length} model mode${fe.modes.length === 1 ? '' : 's'}${fe.name ? ` (${fe.name})` : ''} · MAC over ${c.dofsUsed} of ${p.dofs.length} DOFs` +
+      (missing.length ? ` · not in the model: node ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ' …' : ''}` : '') + '. Click a model mode to animate it.');
+    pane.append(h('div', { class: 'geo-peaks' }, ...fe.modes.map((m, j) => {
+      const b = h('button', { class: 'geo-chip' + (a.mode === 'fe' && a.fe === j ? ' on' : ''), title: `Animate model mode ${m.n}` }, `${m.n}: ${hz3(m.f)} Hz`);
+      b.onclick = () => showFe(w, v, j); return b;
+    })));
+    if (!ms.length) { hint('Identify the measured modes to compare them with the model.'); return; }
+    if (!c.dofsUsed) pane.append(h('p', { class: 'geo-warn' }, '⚠ No measured DOF is at a node of the model: the node numbers differ from those of this geometry, so the shapes cannot be compared.'));
+    // the pairs: measured mode, its model mode (the highest MAC, or chosen), the frequency difference and the MAC
+    const opts = [['-1', 'none'], ...fe.modes.map((m, j) => [String(j), `${m.n}: ${hz3(m.f)} Hz`])];
+    const rows = c.rows.map(r => {
+      const s = sel(opts, String(r.j), 'geo-cell geo-wide', r.chosen ? 'Chosen by you' : 'Paired by the highest MAC (at least 0.5)');
+      s.setAttribute('aria-label', `Model mode for measured mode ${r.i + 1}`);
+      s.addEventListener('click', e => e.stopPropagation());
+      s.onchange = () => { fe.choice = Object.assign({}, fe.choice, { [r.i]: +s.value }); refreshSide(w, v); APP.emit(); };
+      return [String(r.i + 1), r.f.toFixed(3), s, hz3(r.fModel), r.diff == null ? '–' : (r.diff >= 0 ? '+' : '−') + Math.abs(r.diff).toFixed(1), r.mac == null ? '–' : r.mac.toFixed(2)];
+    });
+    const t = table(['Mode', 'f (Hz)', 'Model mode', 'Model f', 'Diff. %', 'MAC'], rows, ['40px', null, '112px', null, null, '44px']);
+    t.classList.add('geo-modes');
+    [...t.querySelectorAll('tr')].slice(1).forEach((tr, i) => {
+      const r = c.rows[i]; tr.title = 'Click to animate the measured mode';
+      if (r.mac != null) tr.cells[5].style.background = macBg(r.mac);
+      tr.addEventListener('click', () => { v.modeSel = i; pickFreq(w, v, ms[i].f0 || ms[i].fPeak); });
+    });
+    pane.append(h('p', { class: 'geo-hint' }, 'Measured modes and their model modes; Diff. = (measured − model) / model'), t);
+    if (c.unpaired.length) hint(`Model modes without a measured mode: ${c.unpaired.map(j => `${fe.modes[j].n} (${hz3(fe.modes[j].f)} Hz)`).join(', ')}. Their MAC with every measured mode left free is below 0.5, as for a mode the sensors cannot see (a lateral mode with vertical sensors only).`);
+    // all MAC values: measured modes in the rows, model modes in the columns, the pairs framed
+    const mt = h('table', { class: 'geo-mac', title: 'MAC between the measured modes (rows) and the model modes (columns): 1 = the same shape at the measured DOFs. Click a column heading to animate that model mode.' },
+      h('tr', {}, h('th', {}, 'MAC'), ...fe.modes.map((m, j) => { const x = h('th', { class: 'geo-click', title: `Model mode ${m.n}, ${hz3(m.f)} Hz: click to animate` }, String(m.n)); x.onclick = () => showFe(w, v, j); return x; })),
+      ...c.M.map((row, i) => h('tr', {}, h('th', {}, String(i + 1)), ...row.map((x, j) => {
+        const td = h('td', { class: c.rows[i].j === j ? 'geo-pair' : '' }, x.toFixed(2)); td.style.background = macBg(x); return td;
+      }))));
+    pane.append(h('p', { class: 'geo-hint' }, 'MAC of the measured modes (rows) against the model modes (columns); the pairs are framed'), mt);
+  }
+  async function feDialog(w, v) {
+    const p = P(w), ids = new Set(p.nodes.map(n => n.id));
+    const summary = r => {
+      if (!r.modes.length) return 'No modes found yet. The text needs a table with Node and UX, UY, UZ (with a Mode column, or a line "Mode 1" above each block), and one with Mode and a frequency (cycle/sec or Hz, rad/sec, or the period).';
+      const fs = r.modes.map(m => m.f).filter(Boolean), nodes = new Set(r.modes.flatMap(m => [...m.u.keys()]));
+      const here = [...nodes].filter(n => ids.has(n)).length, dofs = p.dofs.filter(d => d.node != null && nodes.has(d.node)).length;
+      return `${r.modes.length} mode${r.modes.length === 1 ? '' : 's'}${fs.length ? `, ${hz3(Math.min(...fs))} to ${hz3(Math.max(...fs))} Hz` : ''}; shapes at ${nodes.size} nodes, ${here} of them in this geometry; ${dofs} of ${p.dofs.length} measured DOFs are at those nodes.` + (r.notes.length ? ' ' + r.notes.join(' ') : '');
+    };
+    const x = await dialog({ title: 'Model modes', intro: 'Paste the eigenvalue table (Mode and the frequency) and the mode shapes (Node, Mode, UX, UY, UZ) from the result tables of MIDAS Civil, or from a spreadsheet, or open them as a text file. Both may come one after the other.',
+      fields: [
+        { key: 'text', label: 'Tables', type: 'textarea', rows: 12, value: '', wide: true },
+        { key: 'name', label: 'Name', type: 'text', value: p.fe ? p.fe.name || '' : '', hint: 'e.g. MIDAS model, as built' },
+        { type: 'info', key: 'found', label: summary({ modes: [], notes: [] }) }],
+      onChange: (vals, inputs) => { const el = inputs.text.closest('form').querySelector('.dlg-info[data-key=found]'); if (el) el.textContent = summary(FE.parse(vals.text)); },
+      extra: [{ label: 'Open file…', run: (vals, inputs) => openTextInto(inputs.text) }],
+      validate: vals => FE.parse(vals.text).modes.length ? null : 'No modes found in the text', ok: 'Use these modes' });
+    if (!x) return;
+    const r = FE.parse(x.text), keep = ids.size ? id => ids.has(id) : () => true; // only the nodes of this geometry are kept
+    p.fe = { name: x.name.trim(), choice: {}, modes: r.modes.map(m => ({ n: m.n, f: m.f, u: Object.fromEntries([...m.u].filter(([id]) => keep(id)).map(([id, u]) => [id, u.map(z => +z.toPrecision(6))])) })) };
+    v.tab = 'modes'; buildTabs(w, v); buildBar(w, v); refreshSide(w, v); APP.emit();
+    toast(summary(r));
+  }
+  function openTextInto(ta) { // a text file into the dialog's text box
+    const inp = h('input', { type: 'file', accept: '.txt,.csv,.tsv,.out,.dat,.prn,text/plain' });
+    inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; ta.value = await f.text(); ta.dispatchEvent(new Event('input')); };
+    inp.click();
   }
   function plotCorr(v, cv, c) {
     if (!cv.isConnected) return;
@@ -1313,6 +1431,13 @@
         widths: [28, 18, 10, ...head.map(() => 18)] },
       ...(ms.some(m => m.setups) ? [{ name: 'Setups', widths: [7, 7, 15, 17, 9, 12, 20, 11], rows: [['Mode', 'Setup', 'Frequency (Hz)', 'Damping ratio (%)', 'Fit R²', 'Shared DOFs', 'Agreement of shared DOFs (MAC)', 'Combined'],
         ...ms.flatMap((m, k) => (m.setups || []).map(s => [k + 1, s.setup, { v: s.f, fmt: '0.000' }, { v: s.zeta != null ? s.zeta * 100 : null, fmt: '0.00' }, { v: s.r2, fmt: '0.000' }, s.shared, { v: s.refMac, fmt: '0.000' }, s.combined ? 'yes' : 'no']))] }] : []),
+      ...(p.fe && p.fe.modes.length ? (() => { // the model modes: the pairs and all MAC values
+        const c = compareFe(p), mh = p.fe.modes.map(m => `Model ${m.n} (${hz3(m.f)} Hz)`);
+        return [{ name: 'Model comparison', widths: [7, 15, 12, 20, 15, 9, 14], rows: [['Mode', 'Frequency (Hz)', 'Model mode', 'Model frequency (Hz)', 'Difference (%)', 'MAC', 'Pair'],
+          ...c.rows.map(r => [r.i + 1, { v: r.f, fmt: '0.000' }, r.j >= 0 ? p.fe.modes[r.j].n : '', { v: r.fModel, fmt: '0.000' }, { v: r.diff, fmt: '0.00' }, { v: r.mac, fmt: '0.000' }, r.j < 0 ? 'none' : r.chosen ? 'chosen' : 'highest MAC']),
+          [], [`Model: ${p.fe.name || 'model modes'}; MAC over ${c.dofsUsed} of ${p.dofs.length} measured DOFs; difference = (measured − model) / model`]] },
+          { name: 'Model MAC', widths: [20, ...mh.map(() => 18)], rows: [['MAC', ...mh], ...c.M.map((row, i) => [head[i], ...row.map(x => ({ v: x, fmt: '0.000' }))])] }];
+      })() : []),
       { name: 'Info', header: 0, widths: [34, 60], rows: [
         [{ v: 'Modal identification – ' + w.title, bold: true }], [],
         ['Method', 'Frequency Domain Decomposition (peaks) and Enhanced FDD (frequency and damping)'],
@@ -1563,6 +1688,15 @@
         v.tab = 'dofs'; v.autoPeak = true;
       } });
   }
+  // Help ▸ Examples: the deck of the first example with a model of it (MIDAS-style tables, femodes.js): its frequencies a
+  // few percent off the measured ones, and a lateral mode the vertical sensors cannot see
+  function bridgeModelExample() {
+    const w = bridgeExample(), p = P(w), v = viewOf(w), r = FE.parse(FE.deckModelText(p));
+    p.fe = { name: 'Deck model', choice: {}, modes: r.modes.map(m => ({ n: m.n, f: m.f, u: Object.fromEntries(m.u) })) };
+    v.autoModes = true; buildBar(w, v);
+    toast('Bridge deck with a model of it: the Modes tab pairs the measured modes with the model modes by MAC and gives the frequency difference. Model mode 3 is lateral: the vertical sensors cannot see it.');
+    return w;
+  }
   const m3d = UI.MENUS.find(m => m.label === '3D tools');
   if (m3d) m3d.items.push('-', { label: 'Geometry and mode shapes (ODS / FDD)…', run: () => newGeometry() });
   // toolbar: a large button right of the two rows, after Help (a deck on two supports with a mode shape over it; drawn
@@ -1579,6 +1713,9 @@
   const EXAMPLE2 = 'Bridge deck: roving test in 2 setups';
   UI.EXAMPLES[EXAMPLE2] = bridgeRovingExample;
   if (exMenu && exMenu.sub) exMenu.sub.push({ label: EXAMPLE2, run: bridgeRovingExample });
+  const EXAMPLE3 = 'Bridge deck: measured modes against a model';
+  UI.EXAMPLES[EXAMPLE3] = bridgeModelExample;
+  if (exMenu && exMenu.sub) exMenu.sub.push({ label: EXAMPLE3, run: bridgeModelExample });
   root.CONTROL_EXTRA = (prev => ws => (prev ? prev(ws) : []).concat([{ label: 'Geometry with the selected signals', en: () => ws.some(x => x.kind === '1d' && x.data && x.data.y), run: () => newGeometry(ws.filter(x => x.kind === '1d' && x.data && x.data.y)) }]))(root.CONTROL_EXTRA);
   const prevExtra = UI.extraWindowItems;
   UI.extraWindowItems = w => {
@@ -1600,5 +1737,5 @@
     return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
-  root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, openGeometry, helpTopic };
+  root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, bridgeModelExample, openGeometry, helpTopic };
 })(window);
