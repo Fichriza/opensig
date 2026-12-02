@@ -299,6 +299,19 @@ HTTP API has the reference and Python and PowerShell examples. The Mac app has n
   Two examples (Help ▸ Examples): a stay cable (80 m, 2950 kN) and a short arch hanger (12 m, 450 kN, ξ ≈ 22) with
   simulated ambient records; `test/cable.test.js` checks the formulas against the clamped-beam roots and asymptotes,
   Zui's formulas against the exact beam, and the whole chain on both simulated records (within 0.5 % and 1 %).
+- **Load test evaluation** (`js/loadtest.js`, `js/loadtestmath.js`; 3D tools ▸ Load test evaluation…, or "Load test
+  with the selected signals" in the Control Window): a bridge load test from deflection signals (displacement sensors,
+  or accelerometers integrated in the time domain) and readings typed in (total station, levelling), in mm, downward
+  positive (Invert per sensor). Static load steps: the mean over the hold less the mean over the zero, the model's
+  deflection typed in and the ratio; an unloaded step gives the residual and the recovery against the largest
+  deflection since the previous unloading. Truck runs: the peak (zeroed on the first seconds), the static deflection
+  from a crawl run or from the run low-passed (zero-phase Butterworth) below the first mode, and the DAF; the sensor
+  with the largest static deflection gives the run's DAF. Checks against span / N, the ratio limit, the least recovery
+  and the dynamic load allowance. Each step and run names its own windows, so one long recording and one file per run
+  both work; in the dialogs the first sensor's window moves the others to the same recording (window-number offset of
+  the source windows, then the same tools down). The windows are the node's parents (`remap` renumbers them in
+  workspaces). Copy, and Excel… with the sheets Checks, Static, Truck runs and Sensors. Example (Help ▸ Examples): a
+  simulated 30 m span with three LVDTs; `test/loadtest.test.js` checks the values, the checks and the simulation.
 - **Files:** WAV (with a display-settings chunk), FLAC/MP3/OGG/AIFF/M4A, ASCII/CSV, raw binary (5 formats),
   MATLAB `.mat` (v5 incl. compressed and structs; v7.3 via HDF5), NumPy `.npy`/`.npz`, UFF/UNV dataset 58, GDF 1/2,
   EDF/BDF, HDF5/JLD2/NetCDF-4 (signal selection dialog), data-log `.sig` + `.txt`, clipboard, `.flt` filter

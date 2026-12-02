@@ -972,6 +972,54 @@ ${EQ`\xi=L\sqrt{\frac{T}{EI}},\qquad\delta=\frac{mgL\cos\theta}{8T},\qquad\lambd
 <h2>The result</h2>
 <p>For the string and the beams, ${M`T`} is the mean of the tensions ${M`T_n`} of the modes used, and the scatter is their standard deviation over the mean. The ratio to the design tension is ${M`T/T_{\mathrm{design}}`}.</p>
 ${SEE('cable', 'peaks', 'fftparams')}`)]),
+    B('loadbook', 'Bridge Load Tests', '<p>The evaluation of a static and dynamic load test of a bridge from the measured deflections.</p>', [
+      T('loadtest', 'Load test evaluation', ['load test', 'bridge load test', 'static load test', 'dynamic load test', 'load step', 'truck run', 'crawl run', 'deflection', 'residual', 'recovery', 'DAF', 'dynamic amplification factor', 'dynamic load allowance', 'impact factor', 'span/800', 'deflection limit', 'LVDT', 'total station', 'levelling', 'model', 'MIDAS'], `
+<p>${P('3D tools', 'Load test evaluation…')} evaluates a bridge load test from the measured deflections: <b>static load steps</b> (trucks standing on the span) and <b>truck runs</b> (crossings at speed). It compares the deflections with the model, the residual after unloading with the largest deflection, the largest deflection with a limit such as span / 800, and the dynamic amplification of the runs with the dynamic load allowance of the design. One window holds the whole test; <b>Copy</b> and <b>Excel…</b> take its tables to a report.</p>
+<h2>What it reads</h2>
+<ul><li><b>Displacement sensors</b> (LVDT, laser): signal windows in mm, m, cm or µm. A window without a unit is taken as mm, and the window says so.</li>
+<li><b>Accelerometers</b>: first make a displacement window from each with ${P('Signal tools', 'Integrate (acceleration → velocity, displacement)…')} and the <b>Time domain</b> method (${L('integrate')}). An accelerometer cannot show what stays after unloading, as the integration sets the deflection to zero where the structure is at rest: use accelerometers for the truck runs, and displacement sensors or levelling for the static steps.</li>
+<li><b>Total station or levelling</b>: readings typed in per load step and sensor, in mm, downward positive.</li></ul>
+<p>Deflections count <b>downward as positive</b>. Tick <b>Invert</b> in the Sensors tab for a sensor that reads a downward deflection as negative. A note in the window points out a sensor whose deflections are mostly upward.</p>
+<h2>Step by step</h2>
+<ol><li>Open the recordings. A test in one long recording and a test with one file per run or step both work, as each load step and each run names its own windows.</li>
+<li>Select the deflection windows (several at once in the ${L('control')}, or one window) and choose ${P('3D tools', 'Load test evaluation…')}, or <i>Load test with the selected signals</i> in the Control Window's menu. The windows become the <b>sensors</b>: give them names (D1 midspan, …) and tick Invert where needed. <b>Add sensor</b> adds one, also a point read by hand.</li>
+<li><b>Test data…</b>: the span, the deflection limit (the span divided by N) and the limits of the checks. A limit of 0 is not checked.</li>
+<li>For each <b>static load step</b>, zoom a sensor window to the time the load stood still, after the deflection had settled, and choose <b>Add load step…</b>. The hold starts as the visible part; the <b>zero</b> is a time before loading (both 0: the readings are zeroed already). Tick <i>Load removed</i> for the step after unloading. For a sensor read by hand, choose <i>Typed in (mm)</i> and type the reading.</li>
+<li>Type the model's deflections (from MIDAS, for example) in the <b>Model</b> cells of the Static load steps tab.</li>
+<li>For each <b>truck run</b>, zoom to one crossing, with a second or more at rest before the truck enters, and choose <b>Add truck run…</b>. Mark the slow run as <b>Crawl run</b>: the other runs are compared with it.</li>
+<li>Read the checks at the top of each tab. <b>Copy</b> copies the tables of the tab; <b>Excel…</b> saves a workbook with the sheets Checks, Static, Truck runs and Sensors.</li></ol>
+<p>In the step and run dialogs, choosing the first sensor's signal moves the other sensors to the same recording: to the window as many numbers further on, and through the same tools, so an integrated window goes to the integrated window of the other file. Check the list before pressing OK. <b>Hold = the view</b> and <b>Range = the view</b> take the visible part of the first sensor's window again. <b>Edit…</b>, ↑, ↓ and × in the lists change, move and remove a step or run.</p>
+<h2>Static load steps</h2>
+<p>Per sensor and step the table gives the <b>Measured</b> deflection (the mean over the hold less the mean over the zero), the <b>Model</b> deflection you typed in and their <b>Ratio</b>. An unloaded step gives the <b>Residual</b>, the <b>Largest</b> deflection of the loaded steps since the previous unloading, and the <b>Recovery</b>. A note warns when the deflection changed by more than 10 % (and 0.05 mm) during a hold: the load or the reading had not settled, or the hold includes part of the loading.</p>
+<h2>Truck runs</h2>
+<p>Per sensor and run the table gives the <b>Peak</b> (the run is zeroed on its first second, or as set in Test data…), the <b>Static</b> deflection it is compared with, and the <b>DAF</b>. The static deflection is the peak of the crawl run or, without one or when chosen in the run's dialog, the peak of the run itself after a low-pass that removes the vibration and keeps the slow deflection under the truck. Set the low-pass below the first natural frequency, about half of it. The sensor with the largest static deflection gives the run's DAF (bold), as at small deflections the ratio is mostly noise.</p>
+<h2>Checks</h2>
+<table class="hv-table"><tr><th>Check</th><th>Met when</th></tr>
+<tr><td>Largest deflection</td><td>the largest deflection (of the loaded steps, or of the runs in the Truck runs tab) is at most span / N</td></tr>
+<tr><td>Measured / model</td><td>every ratio is at most the limit; 1.00 means the bridge is at least as stiff as the model</td></tr>
+<tr><td>Recovery</td><td>for each unloaded step, the recovery of the sensor with the largest deflection is at least the limit</td></tr>
+<tr><td>DAF</td><td>for each run, the dynamic increment DAF − 1 is at most the dynamic load allowance of the design (in %)</td></tr></table>
+<p>The limits come from your guideline and the design. A new test starts with only the divisor 800 of span / N and the ratio limit 1.00 filled in; change them in Test data….</p>
+<h2>Example</h2>
+<p>${P('Help', 'Examples', 'Bridge load test: static steps and truck runs')} opens a simulated test of a 30 m span with three displacement sensors, at the quarter points and at midspan, which read downward as negative (Invert is ticked). One recording holds two load steps (half and full load, 11.6 mm at midspan) and the unloading, with a residual of 0.46 mm; two more files hold a crawl run at 5 km/h and a run at 40 km/h. The model gives 13.5 mm at midspan, a ratio of 0.86, and the run at 40 km/h has a DAF of 1.19. Its limits (recovery 80 %, allowance 30 %) are example values.</p>
+${SEE('loadmath', 'integrate', 'geodefl', 'control')}`),
+      T('loadmath', 'Load test: how it is calculated', ['load test formulas', 'recovery formula', 'DAF formula', 'quasi-static', 'low-pass', 'zero phase', 'residual deflection'], `
+<h2>Static load steps</h2>
+<p>With the signal ${M`y`} of a sensor in mm and its sign ${M`s`} (−1 when inverted), the deflection of a load step is the mean over the hold less the mean over the zero:</p>
+${EQ`\delta = s\left(\bar{y}_{\text{hold}} - \bar{y}_{\text{zero}}\right)`}
+<p>A reading typed in is used as it is. The ratio to the model is ${M`\delta/\delta_{\text{model}}`}, and the change during the hold is the mean of its last quarter less that of its first.</p>
+<p>For a step with the load removed, the residual ${M`\delta_r`} is its deflection, and ${M`\delta_{\max}`} is the largest deflection of the same sensor in the loaded steps since the previous unloaded step:</p>
+${EQ`\text{Recovery} = \frac{\delta_{\max} - \delta_r}{\delta_{\max}} \times 100\,\%`}
+<h2>Truck runs</h2>
+<p>A run from ${M`t_0`} to ${M`t_1`} is zeroed on its first ${M`t_z`} seconds and turned downward positive, ${M`d(t) = s\left(y(t) - \bar{y}_{[t_0,\,t_0+t_z]}\right)`}, and its peak is ${M`\delta_{\text{dyn}} = \max d(t)`}. The static deflection ${M`\delta_{\text{stat}}`} is the peak of the same sensor in the crawl run, or ${M`\max d_{\text{lp}}(t)`}, with ${M`d_{\text{lp}}`} the run low-passed at ${M`f_c`}: a 4th-order Butterworth filter run forward and backward (zero phase), with the ends extended by their values so that it starts and ends settled.</p>
+${EQ`\text{DAF} = \frac{\delta_{\text{dyn}}}{\delta_{\text{stat}}},\qquad \text{increment} = \left(\text{DAF} - 1\right) \times 100\,\%`}
+<p>The run's DAF is that of the sensor with the largest static deflection.</p>
+<h2>What to keep in mind</h2>
+<ul><li>The low-pass needs the slow deflection under the truck and the vibration to lie apart in frequency: the crossing should last several periods of the first mode. For a short span crossed fast, the slow part reaches into the first mode, and a crawl run is the better reference.</li>
+<li>A crawl run vibrates a little too. Its columns show its peak against its own low-pass, which is close to 1 when it was slow enough.</li>
+<li>Another lane, position or truck gives another static deflection: compare a run with the crawl run of the same lane and truck, chosen in the run's dialog.</li>
+<li>A residual needs a sensor that measures position: a displacement sensor or levelling, not an accelerometer.</li></ul>
+${SEE('loadtest', 'integrate')}`)]),
     B('meas', 'Instruments', '<p>Instruments measure a single value of their parent window, such as its RMS or dominant frequency, and update with it.</p>', [
       T('instruments', 'Instruments', ['instrument', 'measure', 'gauge', 'statistics', 'alarm', 'critical range'], `
 <p>Choose an instrument from the ${P('Instruments')} menu or the instrument buttons on the second toolbar row. It opens as a small window showing one value of the active window's visible part, and recalculates whenever that changes.</p>
@@ -1095,7 +1143,7 @@ ${MENU('Signal tools', 'Use custom tool')}`),
     averager: 'averager', octave: 'octave', filterbank: 'octave', srs: 'srs', overtime: 'overtime', calc: 'calculator', instrument: 'instruments',
     cepstrum: 'zerocross', zerocross: 'zerocross', wavedenoise: 'wavelet', tacho: 'tacho', cwt: 'cwt', align: 'align', report: 'ai', chart: 'customdisplays',
     script: 'scripts', scriptsource: 'scripts', scriptinst: 'scripts', scriptinstsource: 'scripts', scriptdisplay: 'customdisplays', tfftstats: 'timefft',
-    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video' };
+    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', loadtest: 'loadtest', video: 'video' };
 
   // the keyboard table of the "Keyboard and mouse" topic
   const keys = [['F1', 'Help for the active window'], ['Ctrl+O / Ctrl+S', 'Open / save signal'], ['Ctrl+I / Ctrl+L', 'Save / load workspace (desktop: Ctrl+W loads)'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous workspace tab (desktop app)'],

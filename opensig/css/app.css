@@ -572,6 +572,28 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .cab-ctab { width: auto; min-width: 46%; margin: 4px 0 6px 1.2em; }
 .cab-ctab tbody tr { cursor: default; }
 .cab-ctab tbody tr:hover td { background: none; }
+/* Load test (loadtest.js): the bar, the tabs and a scrolling pane of tables */
+.lt { flex-direction: column; }
+.lt-pane { padding: 6px 12px 12px; }
+.lt-h { font-weight: 600; margin: 12px 0 0; }
+.lt-pane > .lt-h:first-child { margin-top: 4px; }
+.lt .cab-tab { width: auto; min-width: 46%; }
+.lt .cab-tab tbody tr { cursor: default; }
+.lt .cab-tab tbody tr:hover td { background: none; }
+.lt-scroll { overflow-x: auto; }
+.lt-mx th.lt-grp { text-align: center; border-left: 1px solid var(--geo-line); }
+.lt-mx .lt-first { border-left: 1px solid var(--geo-line); }
+.lt .lt-num { width: 76px; text-align: right; }
+.lt .cab-tab .lt-t { text-align: left; white-space: normal; }
+.lt .lt-sensors .geo-cell { min-width: 140px; }
+.lt-c { text-align: center; }
+.lt-acts { display: inline-flex; gap: 2px; }
+.lt-tools { margin-top: 6px; }
+.lt .cab-tab td.lt-ok { color: #1b7a2c; }
+.lt .cab-tab td.lt-off { color: #b3261e; font-weight: 600; }
+[data-dark] .lt .cab-tab td.lt-ok { color: #6fcf7f; }
+[data-dark] .lt .cab-tab td.lt-off { color: #ff8a80; }
+.lt .cab-tab td.lt-gov { font-weight: 700; }
 /* Video windows (video.js): the bar above, the picture filling the rest */
 .vid { flex-direction: column; }
 .vid-box { flex: 1; min-height: 0; position: relative; background: #000; }
