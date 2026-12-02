@@ -85,7 +85,7 @@
       const v = b.view; if (v === 'all' || v === null) APP.resetView(w);
       else { const x0 = +v.from, x1 = +v.to; if (!(x1 > x0)) fail(400, 'view: {"from": x0, "to": x1} with to > from, or "all"'); APP.setViewX(w, x0, x1); }
     }
-    if (b.hidden != null) { w.display.hidden = !!b.hidden; w.el.style.display = b.hidden ? 'none' : ''; if (!b.hidden) APP.requestRender(w); }
+    if (b.hidden != null) APP.setHidden([w], !!b.hidden); // as in the Control window: the focus moves off a hidden window
     APP.emit(); await settle([w, ...below(w)]);
     return summary(w);
   });
