@@ -1105,6 +1105,14 @@
         if (S.settings.autoOrganize) APP.arrange('organize');
         toast(S.settings.autoOrganize ? 'Windows are organized whenever one opens or closes' : 'Windows stay where you put them');
       } },
+      '-',
+      { label: 'Hide active window', en: () => !!S.active && !S.active.display.hidden, run: () => hideWindow(S.active) },
+      { label: 'Hidden windows', get sub() { // each one shows that window again
+        const hs = APP.hiddenWins();
+        return hs.length ? [...hs.map(w => ({ label: `${w.label} ${w.title}`, run: () => APP.setHidden([w], false) })), '-', { label: `Show all (${hs.length})`, run: () => APP.setHidden(hs, false) }]
+          : [{ label: 'No hidden windows', en: () => false }];
+      } },
+      '-',
       { label: 'Dark mode', key: 'Ctrl+Shift+D', run: () => APP.toggleDark(), checked: () => APP.isDark() },
       { label: 'Window style', sub: APP.WINDOW_STYLES.map(([k, label]) => ({ label, checked: () => (S.settings.windowStyle || 'standard') === k, run: () => APP.setWindowStyle(k) })) },
       { label: 'Close all', run: async () => { if (S.wins.size && await confirmBox('Close all windows', 'Close all ' + S.wins.size + ' windows?')) [...S.wins.values()].forEach(APP.closeWindow); } }] },
@@ -1183,8 +1191,15 @@
       ['Edit', 'Display style'], ['Edit', 'Axes settings…'], ['Edit', 'Open selection in new window'], ['Play & navigate', 'Play visible segment only (with sound)'], '-',
       ['Edit', 'Properties…'], ['File', 'Save signal as…'], ['Edit', 'Save picture as PNG…'], ['System control', 'Unlink window from parent']]);
     if (UI.extraWindowItems) { const extra = UI.extraWindowItems(w); if (extra.length) items = items.concat(['-'], extra); }
+    if (!top) items = items.concat(['-', { label: 'Hide window', run: () => hideWindow(w) }]); // not in the Control window's node menu: it has its own
     if (top && top.length) items = top.concat(['-'], items);
     popupMenu(items, anchor, x, y);
+  }
+  // hidden from the desktop, still working: Window ▸ Hidden windows and the Control window show it again
+  function hideWindow(w) {
+    if (!w) return;
+    APP.setHidden([w], true);
+    toast(`${w.label} hidden: it keeps working. Window ▸ Hidden windows or the Control window shows it again.`);
   }
   // Popup menu at an element or at (x, y): items like the menu bar's ({label, run, en, checked, key, sub} or '-')
   function popupMenu(items, anchor, x, y) {

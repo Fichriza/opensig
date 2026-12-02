@@ -319,6 +319,7 @@
   function drawNode(n, light, px) {
     const { w, x, y } = n, { nw, nh } = M, th = S.theme, si = sel.indexOf(w.id), target = drag && drag.moved && drag.target === w.id;
     const wt = drag && drag.type === 'wire' && drag.moved && drag.target === w.id ? drag : null;
+    if (w.display.hidden) { ctx.save(); ctx.globalAlpha = 0.4; } // a hidden window: its icon faded (its name stays readable)
     if (opts.pics) { // a card with the window's picture, the kind of window in its corner
       const p = pictureOf(w);
       if (p) drawPicture(p, x, y, nw, nh, light ? '#fff' : '#1b1e23');
@@ -335,6 +336,7 @@
       ctx.strokeStyle = w.error ? th.danger : '#6f6f6f'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ICON - 1, ICON - 1);
       glyph(kindOf(w), x, y);
     }
+    if (w.display.hidden) ctx.restore();
     if (S.active === w || target || wt) {
       ctx.strokeStyle = wt ? (wt.problem ? '#c33' : '#1a8f2e') : target ? '#ff8c00' : '#1883d7'; ctx.lineWidth = 2 * Math.min(px, 2);
       ctx.strokeRect(x - 1.5, y - 1.5, nw + 3, nh + 3); ctx.lineWidth = 1;
@@ -478,6 +480,7 @@
     for (let i = sel.length - 1; i >= 0; i--) if (!S.wins.has(sel[i])) sel.splice(i, 1);
     if (editing && !S.wins.has(editing.w.id)) { editing.input.remove(); editing = null; }
     if (editing) placeRename();
+    if (el && !el.hidden) syncHide();
     if (!queued && el && !el.hidden) { queued = true; requestAnimationFrame(draw); }
   }
 
@@ -502,6 +505,15 @@
     b('dir').textContent = opts.dir === 'tb' ? '↓' : '→';
     b('dir').title = opts.dir === 'tb' ? 'Tree from top to bottom (click: left to right)' : 'Tree from left to right (click: top to bottom)';
     b('compact').classList.toggle('on', opts.compact); b('pics').classList.toggle('on', opts.pics);
+    syncHide();
+  }
+  function syncHide() { // Hide acts on the selection (Show when all of it is hidden); Show all counts the hidden windows
+    if (!bar) return;
+    const hb = bar.querySelector('[data-c=hide]'), sb = bar.querySelector('[data-c=showall]'), ws = selW(), n = APP.hiddenWins().length;
+    const show = ws.length > 0 && ws.every(w => w.display.hidden);
+    hb.textContent = show ? 'Show' : 'Hide'; hb.disabled = !ws.length;
+    hb.title = !ws.length ? 'Hide windows from the desktop: select their nodes first (H)' : show ? 'Show the selected windows on the desktop again (H)' : 'Hide the selected windows from the desktop; they keep working (H)';
+    sb.textContent = n ? `Show all (${n})` : 'Show all'; sb.disabled = !n;
   }
   function restartTimer() { clearInterval(timer); if (el && !el.hidden) timer = setInterval(refresh, opts.pics ? 500 : 1000); } // labels and pictures follow the windows
 
@@ -519,7 +531,7 @@
     el = h('section', { class: 'win win-control', 'aria-label': 'Control Window' });
     el.innerHTML = `<header class="win-head"><svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="2" width="5" height="4" fill="#3a6fd8"/><rect x="10" y="1" width="5" height="4" fill="#2e9e4f"/><rect x="10" y="10" width="5" height="4" fill="#d97706"/><path d="M6 4h4M6 4l4 8" stroke="#d00" fill="none"/></svg>
       <span class="win-title">Control Window</span><span class="win-btns"><button class="wb" data-act="min" title="Minimize / restore">▁</button><button class="wb" data-act="max" title="Maximize / restore">▢</button><button class="wb" data-act="close" title="Close (Alt+W)">✕</button></span></header>
-      <div class="cw-bar" role="toolbar" aria-label="Graph view"><button class="cw-b" data-c="fit" title="Fit: the whole graph in the window (F)">Fit</button><button class="cw-b" data-c="out" title="Zoom out (−; or the wheel over the graph)">−</button><span class="cw-zoom" title="Zoom – click for 100 % (0)">100 %</span><button class="cw-b" data-c="in" title="Zoom in (+)">+</button><span class="cw-sep"></span><button class="cw-b" data-c="dir">→</button><button class="cw-b" data-c="compact" title="Compact spacing">Compact</button><button class="cw-b" data-c="pics" title="Pictures of the windows in the nodes">Pictures</button><span class="cw-sep"></span><button class="cw-b" data-c="fold" title="Fold all branches">⊟</button><button class="cw-b" data-c="unfold" title="Unfold all branches">⊞</button></div>
+      <div class="cw-bar" role="toolbar" aria-label="Graph view"><button class="cw-b" data-c="fit" title="Fit: the whole graph in the window (F)">Fit</button><button class="cw-b" data-c="out" title="Zoom out (−; or the wheel over the graph)">−</button><span class="cw-zoom" title="Zoom – click for 100 % (0)">100 %</span><button class="cw-b" data-c="in" title="Zoom in (+)">+</button><span class="cw-sep"></span><button class="cw-b" data-c="dir">→</button><button class="cw-b" data-c="compact" title="Compact spacing">Compact</button><button class="cw-b" data-c="pics" title="Pictures of the windows in the nodes">Pictures</button><span class="cw-sep"></span><button class="cw-b" data-c="fold" title="Fold all branches">⊟</button><button class="cw-b" data-c="unfold" title="Unfold all branches">⊞</button><span class="cw-sep"></span><button class="cw-b" data-c="hide">Hide</button><button class="cw-b" data-c="showall" title="Show all hidden windows on the desktop again">Show all</button></div>
       <div class="cw-body" tabindex="0" role="application" aria-label="Analysis graph: click to select, drag from a port to connect, right-click for commands, F2 or double-click a name to rename"><canvas class="cw-canvas"></canvas></div><div class="win-resize" title="Resize"></div>`;
     body = el.querySelector('.cw-body'); canvas = el.querySelector('canvas'); ctx = canvas.getContext('2d'); bar = el.querySelector('.cw-bar');
     const r = Object.assign({ x: 4, y: 4, w: 340, h: 380 }, load().rect); r.w = Math.max(260, r.w); r.h = Math.max(200, r.h);
@@ -545,7 +557,8 @@
     el.querySelector('[data-act=max]').addEventListener('click', toggleMax);
     el.querySelector('[data-act=min]').addEventListener('click', () => { el.classList.toggle('cw-min'); refresh(); });
     const cmd = { fit: fitView, out: () => zoomTo(view.z / 1.25), in: () => zoomTo(view.z * 1.25), dir: () => setOpt('dir', opts.dir === 'tb' ? 'lr' : 'tb'),
-      compact: () => setOpt('compact', !opts.compact), pics: () => setOpt('pics', !opts.pics), fold: () => foldAll(true), unfold: () => foldAll(false) };
+      compact: () => setOpt('compact', !opts.compact), pics: () => setOpt('pics', !opts.pics), fold: () => foldAll(true), unfold: () => foldAll(false),
+      hide: () => toggleHidden(), showall: () => setHidden(APP.hiddenWins(), false) };
     bar.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { cmd[b.dataset.c](); body.focus({ preventScroll: true }); } });
     bar.querySelector('.cw-zoom').addEventListener('click', () => zoomTo(1));
     syncBar();
@@ -679,6 +692,8 @@
       { label: 'Add calculation node…', en: () => w.kind === '1d', run: () => addCalc([w], null) },
       ...(isCalc(w) ? [{ label: 'Edit the calculation…', run: () => editCalc(w) }] : []),
       ...(nkids.get(w.id) ? [{ label: w.display.cwFolded ? 'Unfold branch' : 'Fold branch', run: () => setFold([w], !w.display.cwFolded) }] : []),
+      (() => { const ws = targetsOf(w), show = ws.every(x => x.display.hidden), many = ws.length > 1 ? ` ${ws.length} selected windows` : ' window';
+        return { label: (show ? 'Show' : 'Hide') + many, key: 'H', run: () => toggleHidden(ws) }; })(),
       '-', ...renameItems(w)];
   }
   function linkMenu(l) { // right-click on a curve
@@ -852,6 +867,7 @@
       else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); selectAll(); }
       else if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); const w = S.active && S.wins.has(S.active.id) ? S.active : S.wins.get(sel[sel.length - 1]); if (w) startRename(w); } // the clicked node
       else if (e.key === 'Escape' && sel.length) { e.stopPropagation(); sel.length = 0; refresh(); }
+      else if ((e.key === 'h' || e.key === 'H') && plain) { e.preventDefault(); e.stopPropagation(); toggleHidden(); }
       else if (e.key === ' ' && plain) { e.preventDefault(); e.stopPropagation(); if (!spaceDown) { spaceDown = true; canvas.style.cursor = 'grab'; } }
       else if (plain && ['+', '=', '-', '0', 'f', 'F'].includes(e.key)) { // zoom
         e.preventDefault(); e.stopPropagation();
@@ -897,10 +913,17 @@
   const sig1 = () => selW().filter(w => w.kind === '1d' && w.data && w.data.y);
   const uni = () => sig1().filter(w => !w.data.x);
   function selectAll() { sel.splice(0, sel.length, ...[...nodes.keys()].sort((a, b) => a - b)); refresh(); }
-  function setHidden(ws, hidden) {
-    for (const w of ws) { w.display.hidden = hidden; w.el.style.display = hidden ? 'none' : ''; if (!hidden) APP.requestRender(w); }
-    refresh();
+  function setHidden(ws, hidden) { APP.setHidden(ws, hidden); refresh(); }
+  // H, the toolbar's Hide button and a node's menu: the selected windows (or the one given), hidden, or shown again
+  // when all of them are hidden already
+  function toggleHidden(ws) {
+    ws = (ws || selW()).filter(Boolean);
+    if (!ws.length) { toast('Select the windows to hide first: click their nodes'); return; }
+    const show = ws.every(w => w.display.hidden), n = APP.setHidden(ws, !show); refresh();
+    if (!show) toast(`${n} window${n === 1 ? '' : 's'} hidden: ${n === 1 ? 'it keeps' : 'they keep'} working, faded here and marked H. Show all brings ${n === 1 ? 'it' : 'them'} back.`);
   }
+  // a node's menu acts on the whole selection when the node is part of it
+  const targetsOf = w => sel.includes(w.id) && sel.length > 1 ? selW() : [w];
   async function deleteSelected() {
     const ws = selW(); if (!ws.length) return;
     if (!await UI.confirmBox('Delete selected windows', `Delete ${ws.length} window${ws.length === 1 ? '' : 's'}? Their child windows stay, unlinked.`)) return;
@@ -994,8 +1017,9 @@
       { label: 'Arrange selected icons automatically', en: () => selW().some(moved), run: () => arrange(selW()) },
       { label: 'Snap icons to grid', checked: () => snap, run: () => { snap = !snap; save(); } },
       '-',
-      { label: 'Hide selected windows', en: () => n() > 0, run: () => setHidden(selW(), true) },
-      { label: 'Show selected windows', en: () => n() > 0, run: () => setHidden(selW(), false) },
+      { label: 'Hide selected windows', key: 'H', en: () => selW().some(w => !w.display.hidden), run: () => setHidden(selW(), true) },
+      { label: 'Show selected windows', en: () => selW().some(w => w.display.hidden), run: () => setHidden(selW(), false) },
+      { label: 'Show all hidden windows', en: () => APP.hiddenWins().length > 0, run: () => setHidden(APP.hiddenWins(), false) },
       { label: 'Delete selected windows', key: 'Del', en: () => n() > 0, run: deleteSelected },
       '-',
       { label: 'Save selected signals (in one file) as…', en: () => uni().length > 0, run: () => saveSelected(uni(), false) },

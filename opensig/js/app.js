@@ -209,6 +209,22 @@
     emit();
   }
 
+  // hidden windows leave the desktop but keep working, and stay in the Control window (marked H); a hidden active window
+  // passes the focus to the top visible one, and a single window shown again comes to the front
+  function setHidden(ws, hidden) {
+    ws = ws.filter(w => w && S.wins.get(w.id) === w);
+    for (const w of ws) { w.display.hidden = !!hidden; w.el.style.display = hidden ? 'none' : ''; if (!hidden) requestRender(w); }
+    if (hidden && S.active && S.active.display.hidden) {
+      const top = [...S.wins.values()].filter(x => !x.display.hidden).sort((a, b) => (+b.el.style.zIndex || 0) - (+a.el.style.zIndex || 0))[0];
+      if (top) activate(top); else { S.active.el.classList.remove('active'); S.active = null; }
+    }
+    if (!hidden && ws.length === 1) activate(ws[0]);
+    if (S.settings.autoOrganize) organizeSoon();
+    emit();
+    return ws.length;
+  }
+  const hiddenWins = () => [...S.wins.values()].filter(w => w.display.hidden).sort((a, b) => a.id - b.id);
+
   function unlink(w) {
     for (const p of w.parents) { const pw = S.wins.get(p); if (pw) { pw.children.delete(w.id); requestRender(pw); } }
     if (w.parents.length) w.formerParents = w.parents.slice(); // the Control window still shows the link, dotted
@@ -1375,7 +1391,7 @@
   }
   function initTabs() { if (!curTab) selectTab(addTab()); }
 
-  root.APP = { S, Win, createWindow, derive, closeWindow, activate, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
+  root.APP = { S, Win, createWindow, derive, closeWindow, activate, setHidden, hiddenWins, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
     setViewX, resetView, zoom, pan, fitX, extentX, arrange, organizeSoon, toggleMax, openSignal, openXY, copyVisible, replaceSourceData,
     playSound, playSilent, stopPlayback, startAcquisition, stopAcquisition, restartAcquisition, resetAcquisition, afterData, emit, serialize, loadWorkspace, toolFromWindow, applyTool,
     saveSettings, applyTheme, readTheme, isDark, toggleDark, setWindowStyle, WINDOW_STYLES, valueAt, related, peaksOf, setPeaks, onChange: f => S.listeners.add(f), DEFAULT_SETTINGS, isOpen,
