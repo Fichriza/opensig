@@ -119,6 +119,8 @@
   }
   // a clock-time label (tx set) is left out when it would be cut by the window's edge; number labels are always drawn
   const labelFits = (ctx, tx, text, px, r) => { if (!tx) return true; const hw = ctx.measureText(text).width / 2; return px - hw >= 0 && px + hw <= r.x + r.w + 3; };
+  // a Y label is centred on its tick: left out when the top of the window would cut it (a range ending on a tick)
+  const yLabelFits = (ctx, py) => py - parseFloat((/(\d+(?:\.\d+)?)px/.exec(ctx.font || '') || [0, 12])[1]) / 2 >= 0;
   // the axis title: the date (or dates) of lo…hi and the time zone, "2026-12-02, UTC+07:00"
   function clockTitle(t0, lo, hi) {
     const a = new Date(t0 + lo * 1000), b = new Date(t0 + hi * 1000), z = -a.getTimezoneOffset();
@@ -217,7 +219,7 @@
     ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1 && labelFits(ctx, tx, fx(v), px, r)) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 5); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fy(v), r.x - 6, py); }
+    for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1 && yLabelFits(ctx, py)) ctx.fillText(fy(v), r.x - 6, py); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     if (opt.xLabel && opt.xAxis !== false) ctx.fillText(opt.xLabel, r.x + r.w / 2, r.y + r.h + 19);
     if (opt.yLabel) {
@@ -249,7 +251,7 @@
     ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     if (opt.xAxis !== false) for (const v of xt) { const px = ax.toPx(v); if (px >= r.x - 1 && px <= r.x + r.w + 1 && labelFits(ctx, tx, fx(v), px, r)) ctx.fillText(opt.xFormat ? opt.xFormat(v) : fx(v), px, r.y + r.h + 4); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fy(v), r.x - 5, py); }
+    for (const v of yt) { const py = ay.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1 && yLabelFits(ctx, py)) ctx.fillText(fy(v), r.x - 5, py); }
     ctx.fillStyle = th.muted; ctx.textBaseline = 'bottom'; ctx.textAlign = 'right';
     if (opt.xLabel && opt.xAxis !== false) ctx.fillText(opt.xLabel, r.x + r.w, r.y + r.h + 32);
     if (opt.yLabel) { ctx.save(); ctx.translate(12, r.y); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(opt.yLabel, 0, 0); ctx.restore(); }
@@ -300,7 +302,7 @@
     ctx.stroke(); ctx.lineWidth = 1;
     if (opt.showAxes !== false) {
       ctx.fillStyle = th.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      for (const v of yt) { const py = ay2.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1) ctx.fillText(fmtTick(v, ay2.hi - ay2.lo, th.tickFmt), right + 5, py); }
+      for (const v of yt) { const py = ay2.toPx(v); if (py >= r.y - 1 && py <= r.y + r.h + 1 && yLabelFits(ctx, py)) ctx.fillText(fmtTick(v, ay2.hi - ay2.lo, th.tickFmt), right + 5, py); }
       if (y2.label) { ctx.translate(right + RIGHT_PAD - 8, r.y + r.h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = classic ? th.text : th.muted; ctx.fillText(y2.label, 0, 0); }
     }
     ctx.restore();
