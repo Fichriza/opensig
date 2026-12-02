@@ -67,8 +67,8 @@
     let link = document.getElementById('app-favicon');
     if (!link) { link = h('link', { id: 'app-favicon', rel: 'icon', type: 'image/svg+xml' }); document.head.append(link); }
     link.href = dataUrl(key, 64);
-    if (HOST.available) { // "Blue wave" is the exe's own icon; an older host without setIcon keeps it
-      try { await HOST.call('setIcon', key === 'classic' ? { reset: true } : { png: await png(key, 64) }); } catch (e) { /* keep the icon */ }
+    if (HOST.available) { // "Blue wave" is the exe's own icon; an older host without setIcon keeps it. splash: for the next start's splash screen
+      try { await HOST.call('setIcon', Object.assign(key === 'classic' ? { reset: true } : { png: await png(key, 64) }, { splash: await png(key, 128) })); } catch (e) { /* keep the icon */ }
     }
   }
   // radio options with pictures (Application settings)

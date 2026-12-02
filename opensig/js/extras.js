@@ -644,10 +644,14 @@
       { key: 'instMode', label: 'Number format for instrument values', type: 'select', options: fmtOpts, value: (s.instFormat || {}).mode || 'sig' },
       { key: 'instDigits', label: 'Precision (digits)', type: 'number', value: (s.instFormat || {}).digits || 6, min: 1, max: 17, step: 1 },
       { type: 'section', label: 'Audio' },
-      { key: 'audioOut', label: 'Use this audio device for playback', type: 'select', options: [['', 'System default']].concat(outs.map((d, i) => [d.deviceId, d.label || 'Output ' + (i + 1)])), value: s.audioOut }] });
+      { key: 'audioOut', label: 'Use this audio device for playback', type: 'select', options: [['', 'System default']].concat(outs.map((d, i) => [d.deviceId, d.label || 'Output ' + (i + 1)])), value: s.audioOut },
+      { type: 'section', label: 'Updates' },
+      { key: 'updCheck', label: 'Check for a new version when the desktop app starts', type: 'check', value: !s.updates || s.updates.check !== false,
+        hint: 'Asks GitHub for the number of the latest release. None of your files or settings is sent; GitHub sees the request as it sees any visit to a web page. Help ▸ Check for updates… checks at any time.' }] });
     if (!v) return;
     Object.assign(s, { restoreLast: v.restoreLast, autosaveMin: Math.max(0, Math.round(v.autosaveMin)), fontSize: Math.round(v.fontSize), numPeaks: Math.round(v.numPeaks), bandMarkers: v.bandMarkers,
-      wavChunk: v.wavChunk, wavFileDate: v.wavFileDate, audioOut: v.audioOut, numFormat: { mode: v.numMode, digits: Math.round(v.numDigits) }, instFormat: { mode: v.instMode, digits: Math.round(v.instDigits) } });
+      wavChunk: v.wavChunk, wavFileDate: v.wavFileDate, audioOut: v.audioOut, numFormat: { mode: v.numMode, digits: Math.round(v.numDigits) }, instFormat: { mode: v.instMode, digits: Math.round(v.instDigits) },
+      updates: Object.assign({ skip: '' }, s.updates, { check: v.updCheck }) });
     APP.saveSettings(); APP.applyTheme(); root.IOX && root.IOX.scheduleAutosave();
   }
   // WAV export with the display-settings chunk

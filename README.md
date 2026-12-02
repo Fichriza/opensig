@@ -58,8 +58,13 @@ Windows desktop app – the window and taskbar icon.*
   connect windows by dragging between their ports, add analyses and calculation nodes (a formula over any number of
   wired-in windows), zoom, fold branches, see live pictures –
   and Window ▸ Organize lays the windows out by signal – automatically, if you like.
-- **HTTP API** (Windows desktop app) – Python, MATLAB, LabVIEW, PowerShell or curl on the same PC can read windows,
-  signals and instrument values, send signals, add analyses and run commands over `http://127.0.0.1:8790/api`.
+- **HTTP API** (Windows desktop app) – any program on the same PC that can send HTTP requests, such as a Python
+  script, PowerShell or curl, can read windows, signals and instrument values, send signals, add analyses and run
+  commands over `http://127.0.0.1:8790/api`. It has no password, so switch it off when you do not need it.
+- **Updates** (desktop app): a start screen with the version while OpenSig loads, and a check for a newer release on
+  GitHub at the start or from Help ▸ Check for updates…: Install now downloads it, checks its SHA-256 checksum,
+  installs it and starts OpenSig again (Windows; the Mac app opens the release page). Later and Skip this version are
+  there too, and the check can be switched off.
 - **Spectral analysis** – FFT / PSD with 15 window functions, zero padding, segment and complex averaging, smoothing,
   dB / dBFS, Siegel's test, A / C weighting; octave and 1/3 – 1/12 octave bands; spectrograms and time-FFT meshes
   with 3D cursors and slices.
@@ -122,6 +127,9 @@ associations) as well:
 ```bash
 powershell -ExecutionPolicy Bypass -File desktop/build-installer.ps1
 ```
+
+The version of both, and of the Mac app, is set in one place: `opensig/js/version.js`. A release is tagged `v` plus
+that number, so the apps can find it (see "Version and releases" in [`opensig/README.md`](opensig/README.md)).
 
 ### Mac
 

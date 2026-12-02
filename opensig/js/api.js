@@ -57,6 +57,12 @@
   }
   const isWav = req => /^audio\/(x-)?wav|^audio\/wave/i.test(req.contentType) || req.query.get('format') === 'wav';
   const bytes = req => req.b64 ? HOST.b64.to(req.b64) : new TextEncoder().encode(req.text || '').buffer;
+  const wavOf = req => { try { return IO.parseWav(bytes(req)); } catch (e) { return fail(400, 'The body is not a WAV file: ' + e.message); } };
+  const floatsOf = req => {
+    const b = HOST.b64.to(req.b64);
+    if (b.byteLength % 4) fail(400, `Raw samples are 32-bit floats: the body has ${b.byteLength} bytes, not a multiple of 4`);
+    return new Float64Array(new Float32Array(b));
+  };
 
   /* ---------- endpoints ---------- */
   const ROUTES = [];
@@ -112,7 +118,7 @@
     if (w.pushSamples) fail(409, `${w.label} is a live window; add samples with POST /api/windows/${w.label}/samples`);
     if (!w.data || !w.data.y) fail(409, w.label + ' is not a signal window');
     let y, dx;
-    if (isWav(req)) { const r = IO.parseWav(bytes(req)); y = r.channels[0]; dx = 1 / r.sampleRate; }
+    if (isWav(req)) { const r = wavOf(req); y = r.channels[0]; dx = 1 / r.sampleRate; }
     else { const b = jsonBody(req); y = nums(b.y, 'y'); dx = rateOf(b, w.data.dx); if (b.yUnit != null) w.data.yUnit = String(b.yUnit); }
     APP.replaceSourceData(w, y, 1 / dx);
     await settle([w, ...below(w)]);
@@ -121,7 +127,7 @@
   on('POST', '/api/windows/{w}/samples', (req, ref) => {
     const w = win(ref);
     if (!w.pushSamples) fail(409, `${w.label} is not a live window; make one with POST /api/signals {"stream": seconds, "sampleRate": …}`);
-    const y = req.b64 && !/json/i.test(req.contentType) ? new Float64Array(new Float32Array(HOST.b64.to(req.b64))) : nums(jsonBody(req).y, 'y');
+    const y = req.b64 && !/json/i.test(req.contentType) ? floatsOf(req) : nums(jsonBody(req).y, 'y');
     w.pushSamples(y);
     return { name: w.label, added: y.length, total: w.stream.total };
   });
@@ -168,7 +174,7 @@
   on('POST', '/api/signals', async req => {
     const q = req.query;
     if (isWav(req)) {
-      const r = IO.parseWav(bytes(req)), t = q.get('title') || 'signal';
+      const r = wavOf(req), t = q.get('title') || 'signal';
       const ws = r.channels.map((y, i) => APP.openSignal(y, r.sampleRate, r.channels.length > 1 ? `${t} [ch ${i + 1}]` : t, { type: 'api' }));
       await settle(ws); return { status: 201, body: ws.length > 1 ? ws.map(summary) : summary(ws[0]) };
     }
@@ -258,7 +264,7 @@
   };
   async function apiDialog() {
     const st = S.settings.httpApi || {};
-    const v = await dialog({ title: 'HTTP API', intro: 'Programs on this PC – Python, MATLAB, LabVIEW, Excel, curl – can use OpenSig over HTTP: list the windows, read signals, spectra and instrument values, send signals, add analyses and run the command-line commands. Only this PC can connect, and web pages in a browser are refused.',
+    const v = await dialog({ title: 'HTTP API', intro: 'Any program on this PC that can send HTTP requests, such as a Python script, PowerShell or curl, can use OpenSig: list the windows, read signals, spectra and instrument values, send signals, add analyses and run the command-line commands. Only this PC can connect, and web pages in a browser are refused. There is no password: while it is on, any program on this PC can use it, including the commands that write files. Switch it off when you do not need it.',
       fields: [
         { type: 'info', label: HOST.available ? (port ? `Running: ${base()}` : 'Off') : 'The HTTP API needs the desktop app (OpenSig.exe).' },
         { key: 'on', label: 'Answer HTTP requests from programs on this PC', type: 'check', value: !!st.on },

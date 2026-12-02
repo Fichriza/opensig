@@ -8,8 +8,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 web="$here/../opensig"
 dist="$here/dist"
 app="$dist/OpenSig.app"
-version="1.0"
+version="$(sed -n "s/.*OPENSIG_VERSION = '\([0-9.]*\)'.*/\1/p" "$web/js/version.js")" # the one version of OpenSig
 build="$(date +%Y%m%d%H%M)"
+[ -n "$version" ] || { echo "No OPENSIG_VERSION in $web/js/version.js."; exit 1; }
 
 command -v swiftc >/dev/null 2>&1 || { echo "swiftc was not found. Install Apple's command line tools first:  xcode-select --install"; exit 1; }
 [ -f "$web/index.html" ] || { echo "The OpenSig web app was not found at $web (keep the 'mac' and 'opensig' folders side by side)."; exit 1; }

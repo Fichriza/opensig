@@ -10,6 +10,11 @@ $cache = Join-Path $env:TEMP 'osbuild'
 $wv2Version = '1.0.4258.31'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 New-Item -ItemType Directory -Force $dist, $cache | Out-Null
+# the version of OpenSig is set in one place, opensig\js\version.js
+$m = Select-String -Path (Join-Path $web 'js\version.js') -Pattern "OPENSIG_VERSION = '(\d+\.\d+\.\d+(\.\d+)?)'"
+if (-not $m) { throw 'No OPENSIG_VERSION in opensig\js\version.js' }
+$version = $m.Matches[0].Groups[1].Value
+$full = if ($version.Split('.').Count -eq 4) { $version } else { "$version.0" } # the assembly version has four numbers
 
 # 1. WebView2 SDK (managed wrappers + loader), signed by Microsoft
 $wv2 = Join-Path $cache "wv2-$wv2Version"
@@ -45,7 +50,7 @@ $pngs = foreach ($s in $sizes) {
   $pts = 0..60 | ForEach-Object { $t = $_ / 60; [System.Drawing.PointF]::new($s * (0.18 + 0.64 * $t), $s * (0.5 - 0.25 * [Math]::Sin($t * 3 * [Math]::PI) * [Math]::Exp(-0.98 * $t))) }
   $g.DrawLines($pen, [System.Drawing.PointF[]]$pts)
   $g.Dispose()
-  if ($s -eq 256) { $bmp.Save((Join-Path $cache 'opensig-256.png'), [System.Drawing.Imaging.ImageFormat]::Png) } # to look at
+  if ($s -eq 256) { $bmp.Save((Join-Path $cache 'opensig-256.png'), [System.Drawing.Imaging.ImageFormat]::Png) } # the splash screen's icon until the page saves the chosen one
   $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
   , $ms.ToArray()
 }
@@ -59,8 +64,23 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($p in $pngs) { $bw.Write($p) }
 $bw.Close()
 
-# 3. Compile, embedding the web app, the WebView2 wrappers and the native loader as resources
-$res = @("/resource:$core,lib.Microsoft.Web.WebView2.Core.dll", "/resource:$winforms,lib.Microsoft.Web.WebView2.WinForms.dll", "/resource:$loader,native.WebView2Loader.dll")
+# 3. Version information (also shown in the file's Properties ▸ Details)
+$info = Join-Path $cache 'BuildInfo.cs'
+@"
+using System.Reflection;
+[assembly: AssemblyTitle("OpenSig")]
+[assembly: AssemblyProduct("OpenSig")]
+[assembly: AssemblyDescription("Signal analysis with linked windows")]
+[assembly: AssemblyVersion("$full")]
+[assembly: AssemblyFileVersion("$full")]
+[assembly: AssemblyInformationalVersion("$version")]
+static class BuildInfo { public const string Version = "$version"; }
+"@ | Set-Content -Encoding UTF8 $info
+
+# 4. Compile, embedding the web app, the WebView2 wrappers, the native loader and the splash screen's icon and photo
+#    (splash-photo.jpg: 880 x 380, twice the splash screen's size) as resources
+$res = @("/resource:$core,lib.Microsoft.Web.WebView2.Core.dll", "/resource:$winforms,lib.Microsoft.Web.WebView2.WinForms.dll", "/resource:$loader,native.WebView2Loader.dll",
+  "/resource:$(Join-Path $cache 'opensig-256.png'),splash.png", "/resource:$(Join-Path $here 'splash-photo.jpg'),splash-photo.jpg")
 Get-ChildItem $web -Recurse -File | Where-Object { $_.FullName -notmatch '\\test\\' -and $_.Extension -in '.html', '.css', '.js', '.txt' } | ForEach-Object {
   $rel = $_.FullName.Substring($web.Path.Length + 1).Replace('\', '/')
   $res += "/resource:$($_.FullName),web/$rel"
@@ -68,6 +88,6 @@ Get-ChildItem $web -Recurse -File | Where-Object { $_.FullName -notmatch '\\test
 $out = Join-Path $dist $OutName
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /out:$out /win32icon:$ico /win32manifest:"$here\app.manifest" `
   /reference:$core /reference:$winforms /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.dll /reference:System.Core.dll /reference:System.Web.Extensions.dll `
-  @res "$here\Program.cs"
+  @res "$here\Program.cs" $info
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-Get-Item $out | Select-Object Name, Length, LastWriteTime
+Get-Item $out | Select-Object Name, Length, LastWriteTime, @{ n = 'Version'; e = { $version } }

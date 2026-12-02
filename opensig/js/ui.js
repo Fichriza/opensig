@@ -85,8 +85,10 @@
       }
       const err = h('div', { class: 'dlg-err', role: 'alert' });
       const finish = v => { dlg.close(); dlg.remove(); resolve(v); };
-      const okBtn = h('button', { class: 'btn primary', value: 'ok' }, o.ok || 'OK');
-      const footer = h('div', { class: 'dlg-foot' }, ...(o.extra || []).map(b => h('button', { class: 'btn', type: 'button', onclick: () => b.run(values(), inputs) }, b.label)),
+      // o.ok === false: no OK button; an extra button with a result closes the dialog with it; o.control.close(v) closes it from outside
+      const okBtn = o.ok === false ? null : h('button', { class: 'btn primary', value: 'ok' }, o.ok || 'OK');
+      if (o.control) o.control.close = v => { if (dlg.isConnected) finish(v ?? null); };
+      const footer = h('div', { class: 'dlg-foot' }, ...(o.extra || []).map(b => h('button', { class: 'btn', type: 'button', onclick: () => 'result' in b ? finish(b.result) : b.run(values(), inputs) }, b.label)),
         h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => finish(null) }, o.cancel || 'Cancel'), okBtn);
       form.append(...[h('h2', { class: 'dlg-title' }, o.title), o.intro ? h('p', { class: 'dlg-intro' }, o.intro) : null, body, err, footer].filter(Boolean));
       dlg.append(form);
@@ -1167,10 +1169,11 @@
   }
   function aboutDialog() {
     return dialog({ title: 'About OpenSig', fields: [
-      { type: 'info', label: h('div', { class: 'about-logo' }, root.LOGOS ? root.LOGOS.node(S.settings.appIcon, 56) : null, h('b', {}, 'OpenSig')) },
+      { type: 'info', label: h('div', { class: 'about-logo' }, root.LOGOS ? root.LOGOS.node(S.settings.appIcon, 56) : null,
+        h('div', {}, h('b', {}, 'OpenSig'), h('div', { class: 'about-version' }, 'Version ' + (root.OPENSIG_VERSION || 'unknown')))) },
       { type: 'info', label: 'OpenSig is a browser-based signal analysis workbench: linked windows, FFT/PSD with 15 windows and Welch averaging, spectrograms, FFT & IIR filters, octave analysis with A/C weighting, 30+ instruments, a signal calculator, live audio acquisition, playback, workspaces and reusable tools.' },
       { type: 'info', label: 'It is an independent, clean-room program: it contains no code, assets, help text or licensing logic from any other product, and it is not affiliated with or endorsed by any other software vendor.' },
-      { type: 'info', label: 'Everything runs locally in your browser; no data leaves your computer.' }], ok: 'Close', cancel: 'Back' });
+      { type: 'info', label: 'Every analysis runs on your computer, and your signals and files are not uploaded. The desktop app asks GitHub for the number of the latest OpenSig version when it starts; File ▸ Application settings – advanced… switches that off.' }], ok: 'Close', cancel: 'Back' });
   }
 
   /* ---------- Keyboard ---------- */

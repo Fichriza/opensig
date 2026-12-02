@@ -42,20 +42,146 @@ static class Program
                 return Assembly.Load(b);
             }
         };
+        if (args.Length > 0 && args[0].StartsWith("/updated=", StringComparison.OrdinalIgnoreCase))
+        {   // started by the version this one replaced (portable copy): it is closing, so it can let go of the profile first
+            int pid;
+            if (int.TryParse(args[0].Substring(9), out pid)) try { using (Process p = Process.GetProcessById(pid)) p.WaitForExit(30000); } catch (ArgumentException) { }
+            args = new string[0];
+        }
         if (args.Length > 0)
         {
             int code;
             if (Automation.TryRunAsClient(args, out code)) return code;
             StartArgs = args;
         }
+        RemoveUpdateFiles();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Run();
         return 0;
     }
 
+    // what an update leaves behind: the replaced exe (portable copy), an unfinished download, the installer it ran
+    static void RemoveUpdateFiles()
+    {
+        string exe = Application.ExecutablePath;
+        try { if (File.Exists(exe + ".old")) File.Delete(exe + ".old"); } catch (Exception) { }
+        try { if (File.Exists(exe + ".new") && File.GetLastWriteTimeUtc(exe + ".new") < DateTime.UtcNow.AddHours(-1)) File.Delete(exe + ".new"); } catch (Exception) { }
+        try { string d = Path.Combine(Path.GetTempPath(), "OpenSig-update"); if (Directory.Exists(d)) Directory.Delete(d, true); } catch (Exception) { }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run() { Application.Run(new MainForm()); }
+}
+
+// ---------------- Splash screen while OpenSig starts ----------------
+// Shown before the main window: the chosen app icon (the page saves it as splash.png), name, version and what is
+// happening, over a photo of a bridge (splash-photo.jpg) under a white layer. The main window replaces it when the page
+// is ready (host request splashDone).
+class SplashForm : Form
+{
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, out bool value, int winIni);
+    const int SPI_GETCLIENTAREAANIMATION = 0x1042;
+    // The white layer lets 80 % white through: measured over the darkest pixels under the text, black text keeps
+    // 13.6:1, the grey lines (#555) 4.8:1 and the progress line (#005a9e) 4.4:1.
+    const int Veil = 204;
+    static readonly Color Fore = Color.Black, Muted = Color.FromArgb(0x55, 0x55, 0x55), Line = Color.FromArgb(0xaa, 0xaa, 0xaa), Accent = Color.FromArgb(0x00, 0x5a, 0x9e);
+    readonly Image icon, photo;
+    Bitmap backdrop;                                     // the photo under the white layer, at the window's size
+    readonly float k;                                    // DPI scale
+    readonly System.Windows.Forms.Timer timer;
+    string status = "Starting…";
+    int phase;
+
+    public SplashForm(string dataRoot)
+    {
+        icon = LoadIcon(dataRoot);
+        try { using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("splash-photo.jpg")) if (s != null) using (Image i = Image.FromStream(s)) photo = new Bitmap(i); } catch (Exception) { photo = null; }
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;
+        Text = AccessibleName = "OpenSig";
+        AccessibleDescription = status;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        ShowInTaskbar = false;
+        BackColor = Color.White;
+        Size = new Size((int)(440 * k), (int)(190 * k));
+        DoubleBuffered = true;
+        bool animate;   // Windows ▸ Accessibility ▸ Animation effects
+        if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out animate, 0)) animate = true;
+        if (animate)
+        {
+            timer = new System.Windows.Forms.Timer { Interval = 33 };
+            timer.Tick += delegate { phase++; Invalidate(new Rectangle(0, ClientSize.Height - (int)(5 * k), ClientSize.Width, (int)(5 * k))); };
+            timer.Start();
+        }
+    }
+
+    // a copy, so no stream has to stay open
+    static Image LoadIcon(string dataRoot)
+    {
+        try { string p = Path.Combine(dataRoot, "splash.png"); if (File.Exists(p)) using (MemoryStream ms = new MemoryStream(File.ReadAllBytes(p))) using (Image i = Image.FromStream(ms)) return new Bitmap(i); } catch (Exception) { }
+        try { using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("splash.png")) if (s != null) using (Image i = Image.FromStream(s)) return new Bitmap(i); } catch (Exception) { }
+        try { using (Icon i = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) return i.ToBitmap(); } catch (Exception) { return null; }
+    }
+
+    public string Status
+    {
+        set { status = AccessibleDescription = value; Invalidate(); Update(); }
+    }
+
+    // drawn once per size, so the progress line's frames only copy it
+    Bitmap Backdrop(int w, int h)
+    {
+        if (backdrop != null && backdrop.Width == w && backdrop.Height == h) return backdrop;
+        if (backdrop != null) backdrop.Dispose();
+        backdrop = new Bitmap(w, h);
+        using (Graphics g = Graphics.FromImage(backdrop))
+        {
+            g.Clear(Color.White);
+            if (photo != null)
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.DrawImage(photo, new Rectangle(0, 0, w, h));
+                using (Brush veil = new SolidBrush(Color.FromArgb(Veil, 255, 255, 255))) g.FillRectangle(veil, 0, 0, w, h);
+            }
+        }
+        return backdrop;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        int w = ClientSize.Width, h = ClientSize.Height;
+        g.DrawImageUnscaled(Backdrop(w, h), 0, 0);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        using (Pen p = new Pen(Line)) g.DrawRectangle(p, 0, 0, w - 1, h - 1);
+        float x = 28 * k;
+        if (icon != null) { g.DrawImage(icon, new RectangleF(x, 32 * k, 64 * k, 64 * k)); x += 84 * k; }
+        using (Font title = new Font("Segoe UI", 20 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (Font small = new Font("Segoe UI", 12.5f * k, GraphicsUnit.Pixel))
+        using (Brush f = new SolidBrush(Fore))
+        using (Brush m = new SolidBrush(Muted))
+        {
+            g.DrawString("OpenSig", title, f, x, 30 * k);
+            g.DrawString("Signal analysis with linked windows", small, m, x + 1 * k, 62 * k);
+            g.DrawString("Version " + BuildInfo.Version, small, m, x + 1 * k, 82 * k);
+            g.DrawString(status, small, f, 28 * k, h - 44 * k);
+        }
+        if (timer != null)
+        {   // indeterminate progress: a quarter of the width sliding along the bottom edge
+            float bw = w / 4f, bx = (phase * 6 * k) % (w + bw) - bw, x0 = Math.Max(1, bx), x1 = Math.Min(bx + bw, w - 1);
+            if (x1 > x0) using (Brush a = new SolidBrush(Accent)) g.FillRectangle(a, x0, h - 4 * k, x1 - x0, 3 * k);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { if (timer != null) timer.Dispose(); if (icon != null) icon.Dispose(); if (photo != null) photo.Dispose(); if (backdrop != null) backdrop.Dispose(); }
+        base.Dispose(disposing);
+    }
 }
 
 // ---------------- Command-line automation (client side) ----------------
@@ -141,7 +267,9 @@ class MainForm : Form
     }
     const string Host = "opensig.app";
     readonly WebView2 web;
-    readonly string dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenSig");
+    // settings, WebView2 profile, host.log, unpacked app; OPENSIG_DATA: another folder, to try a build apart from them
+    readonly string dataRoot = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("OPENSIG_DATA")) ? Path.GetFullPath(Environment.GetEnvironmentVariable("OPENSIG_DATA"))
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenSig");
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly Dictionary<string, TaskCompletionSource<Dictionary<string, object>>> automationWaits = new Dictionary<string, TaskCompletionSource<Dictionary<string, object>>>();
     readonly HashSet<string> approvedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -161,22 +289,49 @@ class MainForm : Form
         try { lock (logLock) File.AppendAllText(Path.Combine(dataRoot, "host.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + msg + Environment.NewLine); } catch (Exception) { }
     }
 
+    // The window starts off screen while the splash shows, and moves to startBounds (maximized if startMaximized) when
+    // the page is ready: splashDone, or a fallback timer so a page error cannot keep it hidden.
+    SplashForm splash;
+    Rectangle startBounds;
+    bool startMaximized, revealed;
+    readonly System.Windows.Forms.Timer revealTimer = new System.Windows.Forms.Timer();
+
     public MainForm()
     {
         json.MaxJsonLength = int.MaxValue;
         Text = "OpenSig";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
-        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+        Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea; // the screen the splash is centred on
         Size = new Size(Math.Min(1500, wa.Width - 40), Math.Min(950, wa.Height - 40));
-        StartPosition = FormStartPosition.CenterScreen;
-        if (wa.Width < 1300) WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(640, 420);
+        startBounds = new Rectangle(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2, Width, Height);
+        startMaximized = wa.Width < 1300;
+        Rectangle vs = SystemInformation.VirtualScreen;
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(vs.Left - Width - 200, vs.Top - Height - 200);
+        try { splash = new SplashForm(dataRoot); splash.Show(); splash.Update(); } catch (Exception ex) { Log("splash: " + ex.Message); splash = null; }
+        revealTimer.Interval = 30000;
+        revealTimer.Tick += delegate { Log("splash: the page did not say it was ready"); Reveal(); };
+        revealTimer.Start();
         web = new WebView2();
         web.Dock = DockStyle.Fill;
         web.DefaultBackgroundColor = Color.FromArgb(171, 171, 171);
         Controls.Add(web);
         Load += async delegate { await InitAsync(); };
-        FormClosing += delegate { CloseAllIo(); };
+        FormClosing += delegate { CloseAllIo(); CloseSplash(); };
+    }
+
+    void SetSplash(string status) { if (splash != null && !splash.IsDisposed) splash.Status = status; }
+    void CloseSplash() { if (splash != null) { splash.Close(); splash.Dispose(); splash = null; } }
+    void Reveal()
+    {
+        revealTimer.Stop();
+        if (revealed || IsDisposed) return;
+        revealed = true;
+        Bounds = startBounds;
+        if (startMaximized) WindowState = FormWindowState.Maximized;
+        Activate();
+        CloseSplash();
     }
 
     string ExtractApp()
@@ -186,6 +341,7 @@ class MainForm : Form
         string marker = Path.Combine(root, ".complete");
         if (!File.Exists(marker))
         {
+            SetSplash("Unpacking OpenSig…");
             foreach (string res in asm.GetManifestResourceNames())
             {
                 string rel;
@@ -215,6 +371,7 @@ class MainForm : Form
         try
         {
             string root = ExtractApp();
+            SetSplash("Loading…");
             CoreWebView2Environment.SetLoaderDllFolderPath(root);
             CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataRoot, "WebView2"));
             await web.EnsureCoreWebView2Async(env);
@@ -253,18 +410,25 @@ class MainForm : Form
             {
                 if (!e.Uri.StartsWith("https://" + Host + "/")) e.Cancel = true;
             };
-            c.NavigationCompleted += delegate { if (!pageReady) { pageReady = true; StartPipeServer(); } };
+            c.NavigationCompleted += delegate
+            {
+                if (pageReady) return;
+                pageReady = true; StartPipeServer();
+                if (!revealed) { revealTimer.Stop(); revealTimer.Interval = 8000; revealTimer.Start(); } // the update check at the start takes at most 2.5 s
+            };
             c.Navigate("https://" + Host + "/index.html");
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            MessageBox.Show(this, "OpenSig needs the Microsoft Edge WebView2 Runtime, which is part of Windows 10/11.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start OpenSig again.",
+            CloseSplash(); // the message without this window as its owner, which is still off screen
+            MessageBox.Show("OpenSig needs the Microsoft Edge WebView2 Runtime, which is part of Windows 10/11.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start OpenSig again.",
                 "OpenSig", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "OpenSig could not start:\n\n" + ex.Message, "OpenSig", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            CloseSplash();
+            MessageBox.Show("OpenSig could not start:\n\n" + ex.Message, "OpenSig", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
     }
@@ -591,19 +755,40 @@ class MainForm : Form
             case "log": Log("page: " + S(m, "text")); Reply(id, true, true, null); break;
             case "startArgs": Reply(id, true, Program.StartArgs, null); break;
             case "darkTitleBar": SetDarkTitleBar(B(m, "dark")); Reply(id, true, true, null); break;
-            case "setIcon": // window and taskbar icon (Application settings ▸ App icon): a PNG, or reset to the exe's icon
+            case "setIcon": // window and taskbar icon (Application settings ▸ App icon): a PNG, or reset to the exe's icon; splash: a larger PNG for the splash screen
                 {
                     if (exeIcon == null) exeIcon = Icon;
                     Icon old = appIcon; appIcon = null;
                     if (B(m, "reset")) Icon = exeIcon;
                     else using (MemoryStream ms = new MemoryStream(Convert.FromBase64String(S(m, "png")))) using (Bitmap bmp = new Bitmap(ms)) { appIcon = Icon.FromHandle(bmp.GetHicon()); Icon = appIcon; }
                     if (old != null) DestroyIcon(old.Handle);
+                    if (S(m, "splash").Length > 0) try { File.WriteAllBytes(Path.Combine(dataRoot, "splash.png"), Convert.FromBase64String(S(m, "splash"))); } catch (Exception ex) { Log("splash.png: " + ex.Message); }
                     Reply(id, true, true, null);
                     break;
                 }
             case "setTitle": Text = S(m, "title").Length > 0 ? S(m, "title") : "OpenSig"; Reply(id, true, true, null); break;
-            case "show": WindowState = FormWindowState.Normal; Show(); Activate(); Reply(id, true, true, null); break;
-            case "hide": WindowState = FormWindowState.Minimized; Reply(id, true, true, null); break;
+            case "show": Reveal(); WindowState = FormWindowState.Normal; Show(); Activate(); Reply(id, true, true, null); break;
+            case "hide": Reveal(); WindowState = FormWindowState.Minimized; Reply(id, true, true, null); break;
+            case "splash": SetSplash(S(m, "status")); Reply(id, true, true, null); break;
+            case "splashDone": Reveal(); Reply(id, true, true, null); break;
+            case "openUrl": // the release page of an update (a link opens in the default browser)
+                {
+                    string url = S(m, "url");
+                    if (!url.StartsWith(RepoUrl)) throw new Exception("OpenSig opens only its own pages on GitHub.");
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                    Reply(id, true, true, null);
+                    break;
+                }
+            case "updateInstall": UpdateDownload(m, id); break;
+            case "updateCancel": // stops a download, or removes the file of one that is not installed
+                {
+                    updateCancel = true;
+                    string f = updateFile; updateFile = null;
+                    if (f != null) try { File.Delete(f); } catch (Exception) { }
+                    Reply(id, true, true, null);
+                    break;
+                }
+            case "updateRestart": UpdateRestart(); Reply(id, true, true, null); break;
             default: throw new Exception("Unknown host request: " + type);
         }
     }
@@ -646,6 +831,105 @@ class MainForm : Form
             }
             catch (Exception ex) { Reply(id, false, null, ex.Message); }
         });
+    }
+
+    // ---------- updates (Help ▸ Check for updates…, and the check at the start) ----------
+    // The page finds the release; the host downloads the installer (installed copy) or OpenSig.exe (portable copy) from
+    // the release, checks it against GitHub's SHA-256, and on updateRestart runs the installer or swaps the exe.
+    const string RepoUrl = "https://github.com/Fichriza/opensig/", Downloads = RepoUrl + "releases/download/";
+    volatile bool updateCancel;
+    string updateFile, updateMode;
+
+    static bool CanWrite(string dir)
+    {
+        try { string t = Path.Combine(dir, ".write-test-" + Guid.NewGuid().ToString("N")); File.WriteAllText(t, ""); File.Delete(t); return true; }
+        catch (Exception) { return false; }
+    }
+
+    void UpdateDownload(Dictionary<string, object> m, object id)
+    {
+        string exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe);
+        bool installed = File.Exists(Path.Combine(dir, "Uninstall OpenSig.exe"));
+        object fo; m.TryGetValue(installed ? "setup" : "exe", out fo);
+        Dictionary<string, object> f = fo as Dictionary<string, object>;
+        if (f == null) throw new Exception("The release has no " + (installed ? "OpenSig-Setup.exe" : "OpenSig.exe") + " to download.");
+        string url = S(f, "url"), sha = S(f, "sha256").ToLowerInvariant();
+        if (!url.StartsWith(Downloads)) throw new Exception("The file is not on OpenSig's release page.");
+        if (sha.Length != 64 || !sha.All(Uri.IsHexDigit)) throw new Exception("GitHub gave no SHA-256 checksum for the file, so it could not be checked.");
+        if (!installed && !CanWrite(dir)) throw new Exception("Windows does not allow OpenSig to replace its file in " + dir + ".");
+        string target = installed ? Path.Combine(Path.GetTempPath(), "OpenSig-update", "OpenSig-Setup.exe") : exe + ".new";
+        string version = S(m, "version");
+        updateCancel = false; updateFile = null;
+        Task.Run(delegate
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.UserAgent = "OpenSig/" + BuildInfo.Version; req.Timeout = 30000; req.ReadWriteTimeout = 60000;
+                long done = 0, total;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream src = resp.GetResponseStream())
+                using (FileStream dst = File.Create(target))
+                using (System.Security.Cryptography.SHA256 hash = System.Security.Cryptography.SHA256.Create())
+                {
+                    total = resp.ContentLength;
+                    byte[] buf = new byte[81920]; int n;
+                    Stopwatch tick = Stopwatch.StartNew();
+                    while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (updateCancel) throw new OperationCanceledException();
+                        dst.Write(buf, 0, n); hash.TransformBlock(buf, 0, n, null, 0); done += n;
+                        if (tick.ElapsedMilliseconds >= 150) { tick.Restart(); Event("updateProgress", new Dictionary<string, object> { { "done", done }, { "total", total } }); }
+                    }
+                    hash.TransformFinalBlock(buf, 0, 0);
+                    if (BitConverter.ToString(hash.Hash).Replace("-", "").ToLowerInvariant() != sha)
+                        throw new Exception("The downloaded file does not match its SHA-256 checksum on GitHub, so it was deleted.");
+                }
+                if (updateCancel) throw new OperationCanceledException();
+                Event("updateProgress", new Dictionary<string, object> { { "done", done }, { "total", done } });
+                updateFile = target; updateMode = installed ? "setup" : "exe";
+                Log("update: " + version + " downloaded and checked: " + target);
+                Reply(id, true, new Dictionary<string, object> { { "mode", updateMode } }, null);
+            }
+            catch (Exception ex)
+            {
+                try { File.Delete(target); } catch (Exception) { }
+                Log("update: " + ex.Message);
+                Reply(id, false, null, ex is OperationCanceledException ? "Cancelled." : ex is WebException ? "The download failed: " + ex.Message : ex.Message);
+            }
+        });
+    }
+
+    void UpdateRestart()
+    {
+        string file = updateFile, exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe);
+        if (file == null || !File.Exists(file)) throw new Exception("The update has not been downloaded.");
+        int pid = Process.GetCurrentProcess().Id;
+        if (updateMode == "setup")
+        {   // the installer waits until this process has closed, keeps the shortcuts and file types, and starts OpenSig again
+            ProcessStartInfo psi = new ProcessStartInfo(file, "/S /UPDATE /LAUNCH /WAITPID=" + pid + " \"/D=" + dir + "\"") { UseShellExecute = true };
+            if (!CanWrite(dir)) psi.Verb = "runas"; // installed for all users
+            try { Process.Start(psi); }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == 1223) throw new Exception("Installing for all users needs administrator rights, and Windows' question was declined.");
+                throw;
+            }
+        }
+        else
+        {   // a running exe can be renamed: this one becomes .old (deleted at the next start), the download takes its place
+            string old = exe + ".old";
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(exe, old);
+            try { File.Move(file, exe); }
+            catch (Exception) { File.Move(old, exe); throw; }
+            Process.Start(new ProcessStartInfo(exe, "/updated=" + pid) { UseShellExecute = false, WorkingDirectory = dir });
+        }
+        updateFile = null;
+        Log("update: restarting with the new version");
+        BeginInvoke(new Action(Close));
     }
 
     // ---------- automation server ----------
@@ -693,7 +977,7 @@ class MainForm : Form
         Log("automation: " + string.Join(" ", args));
         if (first == "-ping") return new Dictionary<string, object> { { "ok", true }, { "output", "pong" } };
         if (first == "-closeapp") { BeginInvoke(new Action(Close)); return new Dictionary<string, object> { { "ok", true }, { "output", "" } }; }
-        if (first == "-show" || first == "-hide") BeginInvoke(new Action(delegate { if (first == "-show") { WindowState = FormWindowState.Normal; Activate(); } else WindowState = FormWindowState.Minimized; }));
+        if (first == "-show" || first == "-hide") BeginInvoke(new Action(delegate { Reveal(); if (first == "-show") { WindowState = FormWindowState.Normal; Activate(); } else WindowState = FormWindowState.Minimized; }));
         Event("automation", new Dictionary<string, object> { { "token", token }, { "args", args } });
         if (t.Task.Wait(600000)) return t.Task.Result;
         return new Dictionary<string, object> { { "ok", false }, { "output", "Timed out" } };

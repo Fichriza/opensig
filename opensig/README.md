@@ -36,7 +36,9 @@ Windows. On first start it unpacks itself to `%LOCALAPPDATA%\OpenSig`. The deskt
 - command-line automation (see below). `host.log` in `%LOCALAPPDATA%\OpenSig` records automation calls and errors,
 - a local HTTP API for programs on the same PC (see below).
 
-Set `OPENSIG_DEVTOOLS=1` before starting to enable the developer tools. Rebuild after changing anything in `opensig/`:
+Set `OPENSIG_DEVTOOLS=1` before starting to enable the developer tools, and `OPENSIG_DATA=<folder>` to try a build
+with its own settings and profile in that folder instead of `%LOCALAPPDATA%\OpenSig`. Rebuild after changing anything
+in `opensig/`:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File desktop/build.ps1
@@ -60,18 +62,40 @@ Microsoft.Web.WebView2 NuGet package once into `%TEMP%\osbuild` and checks its M
 
 Command line: `/S` silent, `/D=<folder>`, `/NODESKTOP`, `/NOSTARTMENU`, `/NOASSOC`, `/LAUNCH`; uninstall with
 `"Uninstall OpenSig.exe" /UNINSTALL [/S] [/PURGE]`. Exit codes: 0 done, 1 failed (silent: reason in
-`%TEMP%\OpenSig-Setup.log`), 2 OpenSig is running. For testing, `/REGTEST=<key>` puts all registry entries under
-`HKCU\<key>` and `/SHORTCUTDIR=<folder>` puts the shortcuts there. Build it (after `build.ps1`, or with `-Rebuild`):
+`%TEMP%\OpenSig-Setup.log`), 2 OpenSig is running. OpenSig's own update runs
+`OpenSig-Setup.exe /S /UPDATE /LAUNCH /WAITPID=<id> /D=<folder>`: `/WAITPID` waits up to a minute for the closing
+OpenSig, and `/UPDATE` keeps the Start menu entry and file types the installation has, and the desktop shortcut only if
+it still exists; a failure is shown in a message and the installed version is started again. For testing,
+`/REGTEST=<key>` puts all registry entries under `HKCU\<key>` and `/SHORTCUTDIR=<folder>` puts the shortcuts there.
+Build it (after `build.ps1`, or with `-Rebuild`):
 
 ```bash
 powershell -ExecutionPolicy Bypass -File desktop/build-installer.ps1
 ```
 
-The version shown in Settings ▸ Apps defaults to `1.<yy>.<MMdd>` of the build day (`-Version 1.2.3` to set it,
-`-Version 1.26.1129.1` for a second release on one day);
+The version shown in Settings ▸ Apps is the one in `opensig/js/version.js` (see below); `-Version` only confirms it.
 `-App desktop/dist/OpenSig-new.exe` packs a build made while OpenSig was running. The
 installer is not code-signed, so Windows SmartScreen may show "Windows protected your PC" on the first run: click
 *More info* ▸ *Run anyway*, or sign `OpenSig-Setup.exe` with your own certificate before handing it out.
+
+### Version and releases
+
+`opensig/js/version.js` holds the one version number: Help ▸ About shows it, `build.ps1` writes it into
+`OpenSig.exe` (file properties and the start screen), `build-installer.ps1` into the installer and Settings ▸ Apps, and
+`mac/build-mac.sh` into `Info.plist`. For a release, set it (`1.<yy>.<MMdd>`, a fourth number such as
+`1.26.1129.1` for a second release on one day), build, and publish a GitHub release tagged `v` plus that number with
+`OpenSig-Setup.exe`, `OpenSig.exe` and `OpenSig-mac-source.zip` attached.
+
+The apps find it through `https://api.github.com/repos/Fichriza/opensig/releases/latest` (`opensig/js/update.js`). The
+Windows app downloads `OpenSig-Setup.exe` when it was installed (an `Uninstall OpenSig.exe` lies next to it), otherwise
+`OpenSig.exe`, only from that repository's release downloads, and only with a SHA-256 to check it against: GitHub's
+digest of the file, or a line `<sha256>  <file name>` in the release notes for files uploaded before GitHub listed
+digests. A portable `OpenSig.exe` renames itself to `OpenSig.exe.old`, puts the download in its place and starts it
+with `/updated=<id>`, which waits for the old process to close; the next start deletes the `.old` file. The splash
+screen (`SplashForm` in `desktop/Program.cs`) draws `desktop/splash-photo.jpg` (880 × 380, twice its size) under an
+80 % white layer, so its text keeps WCAG AA contrast over the darkest part of the photo; a new photo needs that check
+again. It keeps the main window off screen until the page sends `splashDone`; if it does not, the window shows 8 s
+after the page has loaded, or 30 s after the start.
 
 ### Mac source zip
 
@@ -104,6 +128,9 @@ requests on `http://127.0.0.1:8790/api` (and `localhost`): JSON in and out, one 
 (`ApiServe`/`ApiConnection` in `desktop/Program.cs`) listens on the loopback addresses only, refuses requests that carry
 an `Origin` header or a `Host` other than this PC (web pages, DNS rebinding) and passes the rest to the page;
 `opensig/js/api.js` answers them with the same functions as the menus and waits for the linked windows to be recomputed.
+A body needs a `Content-Length` (no chunked encoding) and may be up to 512 MB; an answer that takes longer than 5 minutes
+becomes a 504. There is no password: while the API is on, any program on this PC can use it, including the commands
+that write files.
 
 ```bash
 curl http://127.0.0.1:8790/api/values

@@ -85,7 +85,19 @@ ${SEE('zoom', 'cursors', 'harmonic')}`),
 <p>The colours, grid and axes of single graphs can be changed further with ${L('graphstyle')}.</p>`),
       T('about', 'About OpenSig', ['version', 'license', 'privacy', 'clean-room'], `
 <p><i>OpenSig</i> is an independent, clean-room signal analysis program. It contains no code, help text, artwork or licensing logic from other programs and is not affiliated with any other software vendor.</p>
-<p>All calculations run on your computer. Only the ${L('ai', 'AI signal report')} sends data elsewhere, and only computed metrics, never raw samples, and only when you ask for it.</p>`)
+<p>${P('Help', 'About OpenSig…')} shows the version you have.</p>
+<p>All calculations run on your computer. Only the ${L('ai', 'AI signal report')} sends data elsewhere, and only computed metrics, never raw samples, and only when you ask for it. The desktop app also asks GitHub for the number of the latest version when it starts; ${L('updates', 'Updates')} explains what that sends and how to switch it off.</p>`),
+      T('updates', 'Updates and the start screen', ['update', 'new version', 'check for updates', 'install', 'download', 'skip', 'start screen', 'splash', 'version', 'GitHub', 'SHA-256'], `
+<p>While the desktop app loads, a small start screen shows the app icon chosen in ${P('File', 'Application settings…')}, the version and what OpenSig is doing: unpacking itself after an update, loading, or checking for updates. It closes by itself when OpenSig is ready. With <i>Animation effects</i> off in Windows' accessibility settings, its progress line stands still.</p>
+<h2>Checking for a new version</h2>
+<p>When the desktop app starts, it asks GitHub for the number of the latest OpenSig release. The start waits at most 2.5 seconds for the answer, and an answer that comes later is still used. Only the release's number, page and file list come back. None of your files or settings is sent; GitHub sees the request as it sees any visit to a web page. ${P('Help', 'Check for updates…')} checks at any time, also in a browser. To stop the check at the start, clear <b>Check for a new version when the desktop app starts</b> in ${P('File', 'Application settings – advanced…')}.</p>
+<p>When a newer version exists, OpenSig asks what to do:</p>
+<table class="hv-table"><tr><th>Button</th><th>What happens</th></tr>
+<tr><td>Install now</td><td>Windows: OpenSig downloads the new version from the release, checks it against the SHA-256 checksum that GitHub lists for the file, closes, installs it and starts again. An installed OpenSig runs the new installer, which keeps your shortcuts and file types as they are; a copy of <code>OpenSig.exe</code> that was not installed is replaced in its folder. On a Mac and in a browser this button opens the release page instead.</td></tr>
+<tr><td>Later</td><td>Nothing changes; OpenSig asks again at the next start.</td></tr>
+<tr><td>Skip this version</td><td>This version is not offered at the start again. ${P('Help', 'Check for updates…')} still finds it, and a newer one is offered as usual.</td></tr></table>
+<p>Save your work before you install: the open windows come back only when <b>Save the workspace tabs before closing and open them again at the next start</b> is on in ${P('File', 'Application settings – advanced…')}. <b>What is new</b> in the question opens the release notes in your browser.</p>
+<p>An installation for all users (in <code>C:\\Program Files</code>) needs administrator rights to update, and Windows asks for them. If the download or the check fails, nothing is changed and OpenSig offers the release page instead. The steps are written to <code>host.log</code> in <code>%LOCALAPPDATA%\\OpenSig</code>.</p>`)
     ]),
 
     B('start', 'Getting Started', '<p>How to get signals into <i>OpenSig</i>, and how to save your results and your work.</p>', [
@@ -169,9 +181,10 @@ ${SEE('batch', 'customtools')}`),
 <p>In the desktop app, ${P('File', 'Batch file processing script generator…')} writes a <code>.bat</code> file built on the command-line switches of <code>OpenSig.exe</code>, for example <code>-loadsws</code>, <code>-getvalue</code> and <code>-saveascii</code>. Run <code>OpenSig.exe -help</code> for the full list.</p>
 <p>Programs can also drive OpenSig while it runs through the ${L('api', 'HTTP API')}.</p>`),
       T('api', 'HTTP API', ['api', 'http api', 'rest', 'json', 'python', 'matlab', 'labview', 'powershell', 'curl', 'remote control', 'port', 'apistart'], `
-<p>In the desktop app, ${P('System control', 'HTTP API…')} lets programs on this PC – Python, MATLAB, LabVIEW, Excel, PowerShell, curl – use OpenSig over HTTP: list the windows, read signals, spectra and instrument values, send signals, add analyses and calculations, and run the ${L('batch', 'command-line commands')}. Requests and answers are JSON.</p>
+<p>In the desktop app, ${P('System control', 'HTTP API…')} lets any program on this PC that can send HTTP requests, such as a Python script, PowerShell or curl, use OpenSig: list the windows, read signals, spectra and instrument values, send signals, add analyses and calculations, and run the ${L('batch', 'command-line commands')}. Requests and answers are JSON.</p>
 <ul><li>Tick <b>Answer HTTP requests from programs on this PC</b> and choose the port (8790 by default). OpenSig remembers the choice and starts the API at every start. In a batch file, <code>OpenSig.exe -apistart [port]</code> starts it for this session only (and OpenSig, if it is not running); <code>-apistop</code> stops it.</li>
 <li>The address is <code>http://127.0.0.1:8790/api</code> or <code>http://localhost:8790/api</code>. Only programs on this PC can connect, and requests from web pages in a browser are refused, so a website cannot use it.</li>
+<li>There is no password: while the API is on, any program on this PC can use it, including the command-line commands that write files (<code>-saveascii</code>, <code>-saveswsd</code>) and the one that closes OpenSig (<code>-closeapp</code>). Switch it off when you do not need it.</li>
 <li>The API works on the windows of the workspace tab that is shown. A window is named by its number (<code>3</code>), its name (<code>W3</code>) or its title (<code>RMS</code>, URL-encoded). Requests are handled one after the other.</li></ul>
 <h2>Requests</h2>
 <table class="hv-table"><tr><th>Request</th><th>What it does</th></tr>
@@ -183,7 +196,7 @@ ${SEE('batch', 'customtools')}`),
 <tr><td style="white-space: nowrap"><code>GET /api/values</code></td><td>all instrument values</td></tr>
 <tr><td style="white-space: nowrap"><code>GET /api/windows/W3/image</code></td><td>the graph as a PNG picture</td></tr>
 <tr><td style="white-space: nowrap"><code>POST /api/signals</code></td><td>a new signal window: <code>{"title": "x", "sampleRate": 1000, "y": [...]}</code> (<code>"channels": [[...], [...]]</code> for several, <code>"x": [...]</code> for uneven spacing, <code>"yUnit"</code>), or a WAV file with <code>Content-Type: audio/wav</code> and <code>?title=</code></td></tr>
-<tr><td style="white-space: nowrap"><code>POST /api/signals</code></td><td>a live window: <code>{"title": "x", "sampleRate": 1000, "stream": 10}</code> keeps the last 10 s of the samples you add with <code>POST /api/windows/W5/samples</code> <code>{"y": [...]}</code> (or raw 32-bit floats)</td></tr>
+<tr><td style="white-space: nowrap"><code>POST /api/signals</code></td><td>a live window: <code>{"title": "x", "sampleRate": 1000, "stream": 10}</code> keeps the last 10 s of the samples you add with <code>POST /api/windows/W5/samples</code> <code>{"y": [...]}</code>, or as raw 32-bit little-endian floats with <code>Content-Type: application/octet-stream</code></td></tr>
 <tr><td style="white-space: nowrap"><code>PUT /api/windows/W1/data</code></td><td>new samples for a signal window (<code>{"y": [...], "sampleRate": 1000}</code> or WAV); its analyses are recomputed before the answer comes</td></tr>
 <tr><td style="white-space: nowrap"><code>POST /api/windows/W1/analyses</code></td><td>add an analysis: <code>{"type": "fft"}</code> (the Spectral analysis defaults, changed by <code>"params"</code>), <code>{"instrument": "RMS"}</code>, <code>{"type": "spectrogram"}</code>… <code>GET /api/analyses</code> lists the types, instruments and calculator functions</td></tr>
 <tr><td style="white-space: nowrap"><code>POST /api/calculations</code></td><td>a calculation window: <code>{"expr": "W1 - W2", "title": "difference"}</code></td></tr>
@@ -192,7 +205,22 @@ ${SEE('batch', 'customtools')}`),
 <tr><td style="white-space: nowrap"><code>GET / PUT /api/workspace</code></td><td>the workspace as JSON (as in an .osw file; <code>?data=0</code>: file references only) / load one in its place</td></tr>
 <tr><td style="white-space: nowrap"><code>POST /api/command</code></td><td>any command-line command: <code>{"args": ["-saveascii", "W1", "C:\\\\data\\\\w1.csv"]}</code> gives <code>{"ok": true, "output": ""}</code></td></tr>
 </table>
-<p>A successful request answers 200 (201 when something was made) with JSON. Errors answer <code>{"error": "…"}</code> with 400 (wrong request), 404 (no such window or endpoint), 409 (not possible for this window) or 422 (the analysis, formula or command failed). Add <code>?pretty</code> to indent the JSON.</p>
+<p>A successful request answers 200 (201 when something was made) with JSON; add <code>?pretty</code> to indent it. A request body needs a <code>Content-Length</code> header (chunked encoding is refused) and may be up to 512 MB. OpenSig answers within 5 minutes; a request that takes longer gets 504, although OpenSig still finishes the work. Errors answer <code>{"error": "…"}</code> with one of these codes:</p>
+<table class="hv-table"><tr><th>Code</th><th>Meaning</th></tr>
+<tr><td>400</td><td>wrong request: no JSON body or invalid JSON, a missing or wrong field, a body that is not a WAV file, or raw samples that are not whole 32-bit floats</td></tr>
+<tr><td>403</td><td>the request came from a web page (it has an <code>Origin</code> header) or names a host other than <code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code></td></tr>
+<tr><td>404</td><td>no such window or endpoint</td></tr>
+<tr><td>405</td><td>the endpoint does not take this method; the error names the ones it takes</td></tr>
+<tr><td>409</td><td>not possible for this window, for example new samples for an analysis window</td></tr>
+<tr><td>411</td><td>the body has no <code>Content-Length</code> (chunked encoding)</td></tr>
+<tr><td>413</td><td>the body is larger than 512 MB</td></tr>
+<tr><td>422</td><td>the analysis, formula or command failed</td></tr>
+<tr><td>431</td><td>the request headers are longer than 64 KB</td></tr>
+<tr><td>500</td><td>an unexpected error in OpenSig</td></tr>
+<tr><td>503</td><td>OpenSig is still starting; try again in a moment</td></tr>
+<tr><td>504</td><td>OpenSig did not answer within 5 minutes</td></tr>
+</table>
+<p>The desktop app writes every failed request, with its code, to <code>host.log</code> in <code>%LOCALAPPDATA%\\OpenSig</code>.</p>
 <h2>Example: Python</h2>
 <pre>import json, urllib.request
 API = "http://127.0.0.1:8790/api"
@@ -205,7 +233,7 @@ def call(method, path, body=None):
 sig = call("POST", "/signals", {"title": "test", "sampleRate": 1000, "y": [0, 1, 0, -1] * 250})
 call("POST", f"/windows/{sig['name']}/analyses", {"type": "fft"})
 call("POST", f"/windows/{sig['name']}/analyses", {"instrument": "RMS"})
-print(call("GET", "/values"))          # {"W3": {"title": "RMS", "value": 0.7071068, "unit": ""}}</pre>
+print(call("GET", "/values"))          # {'W3': {'title': 'RMS', 'value': 0.7071067811865476, 'unit': ''}}</pre>
 <h2>Example: PowerShell</h2>
 <pre>$api = "http://127.0.0.1:8790/api"
 Invoke-RestMethod "$api/windows"

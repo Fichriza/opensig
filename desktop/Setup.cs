@@ -6,6 +6,8 @@
 //
 // Command line:  /S  silent · /D=<folder>  install folder · /NODESKTOP · /NOSTARTMENU · /NOASSOC · /LAUNCH
 //                /UNINSTALL [/S] [/PURGE: also remove settings]
+//                /UPDATE  keep the installation's shortcuts and file types as they are · /WAITPID=<id>  wait for that
+//                process to close first (OpenSig's own update: /S /UPDATE /WAITPID=<its id> /D=<its folder> /LAUNCH)
 //   exit code 0 = done, 1 = failed (silent: the reason is appended to %TEMP%\OpenSig-Setup.log), 2 = OpenSig is running
 //   for testing: /NOREG  no registry entries · /REGTEST=<key>  all registry entries under HKCU\<key> instead
 //                /SHORTCUTDIR=<folder>  shortcuts there instead of Start menu / desktop
@@ -27,8 +29,9 @@ using Microsoft.Win32;
 class Options
 {
     public string Dir, ShortcutDir;
-    public bool Silent, Uninstall, Purge, Launch, AllUsers;
+    public bool Silent, Uninstall, Purge, Launch, AllUsers, Update;
     public bool Desktop = true, StartMenu = true, Assoc = true, Register = true;
+    public int WaitPid;
 }
 
 static class Setup
@@ -59,13 +62,16 @@ static class Setup
             else if (u == "/NOSTARTMENU") o.StartMenu = false;
             else if (u == "/NOASSOC") o.Assoc = false;
             else if (u == "/NOREG") { o.Register = false; o.Assoc = false; }
+            else if (u == "/UPDATE") o.Update = true;
+            else if (u.StartsWith("/WAITPID=")) int.TryParse(a.Substring(9), out o.WaitPid);
             else if (u.StartsWith("/D=")) o.Dir = a.Substring(3).Trim('"');
             else if (u.StartsWith("/SHORTCUTDIR=")) o.ShortcutDir = a.Substring(13).Trim('"');
             else if (u.StartsWith("/REGTEST=")) { RegBase = a.Substring(9).Trim('"', '\\') + "\\"; o.AllUsers = false; }
             else if (u == "/?" || u == "/HELP")
             {
                 MessageBox.Show("OpenSig Setup " + Info.Version + "\n\n/S\tsilent\n/D=<folder>\tinstall folder\n/NODESKTOP\tno desktop shortcut\n/NOSTARTMENU\tno Start menu entry\n" +
-                    "/NOASSOC\tdo not open .osw / .osgeo files with OpenSig\n/LAUNCH\tstart OpenSig afterwards\n/UNINSTALL\tremove OpenSig (/PURGE: also its settings)", "OpenSig Setup");
+                    "/NOASSOC\tdo not open .osw / .osgeo files with OpenSig\n/LAUNCH\tstart OpenSig afterwards\n/UNINSTALL\tremove OpenSig (/PURGE: also its settings)\n" +
+                    "/UPDATE\tkeep the shortcuts and file types of the installation\n/WAITPID=<id>\twait until that process has closed", "OpenSig Setup");
                 return 0;
             }
         }
@@ -74,20 +80,56 @@ static class Setup
         {
             if (o.Uninstall) return RunUninstall(o);
             if (o.Dir == null) { string v; bool all; string inst = Installed(out v, out all); if (inst != null) { o.Dir = inst; o.AllUsers = all; } else o.Dir = DefaultDir(o.AllUsers); } // an update keeps its place
+            if (o.WaitPid > 0) try { using (Process p = Process.GetProcessById(o.WaitPid)) p.WaitForExit(60000); } catch (ArgumentException) { } // OpenSig closes after starting its update
+            if (o.Update) KeepChoices(o);
             if (o.Silent)
             {
                 if (RunningFrom(o.Dir)) { Fail(o, "OpenSig is running from " + o.Dir + "."); return 2; }
-                Install(o, null); if (o.Launch) Launch(o.Dir); return 0;
+                Install(o, null); if (o.Launch) Launch(o.Dir, o.Update); return 0;
             }
             Application.Run(new SetupForm(o));
             return 0;
         }
-        catch (Exception ex) { Fail(o, ex.Message); return 1; }
+        catch (Exception ex)
+        {
+            Fail(o, ex.Message);
+            if (o.Update && o.Launch) try { Launch(o.Dir, true); } catch (Exception) { } // OpenSig closed for the update: open the version that is there
+            return 1;
+        }
+    }
+
+    // /UPDATE (OpenSig's own update): for all users or not as the installation in o.Dir, and only the shortcuts and file
+    // types it still has, from its log
+    static void KeepChoices(Options o)
+    {
+        string dir = Path.GetFullPath(o.Dir).TrimEnd('\\');
+        foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            using (RegistryKey k = root.OpenSubKey(RegBase + UninstKey))
+            {
+                string loc = k == null ? null : k.GetValue("InstallLocation") as string;
+                if (!string.IsNullOrEmpty(loc) && string.Equals(Path.GetFullPath(loc).TrimEnd('\\'), dir, StringComparison.OrdinalIgnoreCase)) { o.AllUsers = root == Registry.LocalMachine; break; }
+            }
+        string log = Path.Combine(dir, LogName);
+        if (!File.Exists(log)) return;
+        string desk = o.ShortcutDir != null ? Path.Combine(o.ShortcutDir, "Desktop") : Environment.GetFolderPath(o.AllUsers ? Environment.SpecialFolder.CommonDesktopDirectory : Environment.SpecialFolder.DesktopDirectory);
+        bool desktop = false, startMenu = false, assoc = false;
+        foreach (string line in File.ReadAllLines(log, Encoding.UTF8))
+        {
+            string[] f = line.Split('\t');
+            if (f[0] == "assoc") assoc = true;
+            else if (f[0] == "shortcut" && f.Length > 1)
+            {
+                if (string.Equals(Path.GetDirectoryName(f[1]), desk, StringComparison.OrdinalIgnoreCase)) desktop = File.Exists(f[1]); // not if it was deleted since
+                else startMenu = true;
+            }
+        }
+        o.Desktop &= desktop; o.StartMenu &= startMenu; o.Assoc &= assoc; // /NODESKTOP, /NOSTARTMENU, /NOASSOC still count
     }
 
     static void Fail(Options o, string msg)
     {
-        if (o.Silent) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "OpenSig-Setup.log"), DateTime.Now.ToString("s") + "  " + msg + Environment.NewLine); } catch (Exception) { } } // no window in silent mode
+        if (o.Update) msg = "OpenSig was not updated. " + msg; // silent, but the person who chose Install now should know
+        if (o.Silent && !o.Update) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "OpenSig-Setup.log"), DateTime.Now.ToString("s") + "  " + msg + Environment.NewLine); } catch (Exception) { } } // no window in silent mode
         else MessageBox.Show(msg, "OpenSig Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
@@ -247,9 +289,12 @@ static class Setup
         finally { Marshal.FinalReleaseComObject(shell); }
     }
 
-    public static void Launch(string dir)
+    public static void Launch(string dir) { Launch(dir, false); }
+    // after an update for all users the installer runs as administrator: Explorer starts OpenSig as the user instead
+    public static void Launch(string dir, bool asUser)
     {
         string exe = Path.Combine(dir, AppExe);
+        if (asUser && IsAdmin()) { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exe + "\"") { UseShellExecute = true }); return; }
         Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = true });
     }
 
