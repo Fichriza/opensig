@@ -98,7 +98,7 @@
       if (!APP.isOpen(w)) return;
       const b = st.bufs[i], [, end0] = APP.extentX(w), span = w.view.x1 - w.view.x0, atEnd = !w.autoX && w.view.x1 >= end0 - span * 1e-6;
       w.data = Object.assign({}, w.data, { y: b.a.subarray(b.start, b.end), x0, dx, note });
-      if (atEnd) { const [, e] = APP.extentX(w); w.view.x1 = e; w.view.x0 = e - span; }
+      if (atEnd && !w.display.lockX) { const [, e] = APP.extentX(w); w.view.x1 = e; w.view.x0 = e - span; } // a locked X stays put
       APP.afterData(w);
     });
   }

@@ -76,7 +76,7 @@
         style: defStyle || 'line', width: 1, dots: false,
         logX: !!(o.op && OPS[o.op.type] && OPS[o.op.type].logX) || (isSpec && S.settings.logXSpectra),
         logY: isSpec && S.settings.logYSpectra && !(o.op.params.dB),
-        fixedY: null, xLabel: null, yLabel: null, overlays: [], right: [], fixedY2: null, y2Label: null, persistence: 0, color: null,
+        fixedY: null, lockX: false, xLabel: null, yLabel: null, overlays: [], right: [], fixedY2: null, y2Label: null, persistence: 0, color: null, // fixedY: the Y range locked
         palette: S.settings.palette, invert: false, colorbar: S.settings.colorbar, mode: o.op && o.op.params && o.op.params.mesh ? 'mesh' : 'spectrogram',
         zFixed: null, enhanceLow: S.settings.enhanceLow, gauge: false, statMode: 'current', crit: null, showMarker: true, crosshair: false, look: null
       }, o.display || {});
@@ -432,7 +432,9 @@
     if (w.view.x0 < a) { w.view.x0 = a; w.view.x1 = a + span; }
     if (w.view.x1 > b) { w.view.x1 = b; w.view.x0 = Math.max(a, b - span); }
   }
-  function setViewX(w, x0, x1) {
+  // force: a range typed in (the axis editor, the HTTP API) changes a locked X axis; the mouse, keys and playback do not
+  function setViewX(w, x0, x1, force) {
+    if (w.display.lockX && !force) { lockedNote(w, 'x'); return; }
     if (w.display.logX && x0 <= 0) x0 = Math.max(1e-6, x1 / 1e6);
     const [a, b] = extentX(w);
     const minSpan = w.kind === '1d' && w.data && w.data.dx ? w.data.dx * 4 : (b - a) * 1e-6;
@@ -441,7 +443,68 @@
     w.autoX = w.view.x0 <= a && w.view.x1 >= b;
     viewChanged(w);
   }
-  function resetView(w) { w.autoX = true; w.autoY = true; w.display.zoomY = null; fitX(w); viewChanged(w); }
+  function resetView(w) { // a locked axis keeps its range
+    if (!w.display.lockX) { w.autoX = true; fitX(w); }
+    w.autoY = true; w.display.zoomY = null; viewChanged(w);
+  }
+  /* ---------- Axis locks: a locked axis keeps its range when zooming, panning, playing or resetting ---------- */
+  // X: display.lockX (the view stays where it is). Y: a fixed Y range (display.fixedY, also in Axes settings) at the range
+  // shown when it is locked
+  const isLocked = (w, axis) => axis === 'x' ? !!w.display.lockX : !!w.display.fixedY;
+  function setLock(w, axis, on) {
+    if (!w || w.kind !== '1d') return;
+    if (axis === 'x') { w.display.lockX = !!on; if (on) w.autoX = false; }
+    else if (on) { const r = v => +(+v).toPrecision(6); w.display.fixedY = { min: r(w.view.y0), max: r(w.view.y1) }; w.display.zoomY = null; }
+    else w.display.fixedY = null;
+    requestRender(w); emit();
+  }
+  // trying to move a locked axis: a short note, not more than every few seconds
+  function lockedNote(w, axis) {
+    const now = Date.now(); if (now - (w.lockNoteAt || 0) < 4000) return; w.lockNoteAt = now;
+    if (root.UI && root.UI.toast) root.UI.toast(`${w.label}: the ${axis.toUpperCase()} axis is locked. Click its lock in the lower left corner of the graph to unlock it.`);
+  }
+  // where the pointer is on a signal graph: 'x' on the X axis (under the plot), 'y' on the Y axis (left of it); not in
+  // the stacked view or with the axes hidden (Graph style)
+  function axisZone(w, p) {
+    const r = w.kind === '1d' && w.lay && w.lay.rect;
+    if (!r || (w.display.stacked && w.display.overlays.length) || (w.display.look && w.display.look.showAxes === false)) return null;
+    if (p.px >= r.x && p.px <= r.x + r.w && p.py > r.y + r.h && p.py <= r.y + r.h + 34) return 'x';
+    if (p.px >= 0 && p.px < r.x && p.py >= r.y && p.py <= r.y + r.h) return 'y';
+    return null;
+  }
+  const lockAt = (w, p) => { const k = (w.lockHits || []).find(b => p.px >= b.x && p.px <= b.x + b.w && p.py >= b.y && p.py <= b.y + b.h); return k ? k.axis : null; };
+  // under the pointer: the locks appear, and the pointer and the tooltip say what a click, drag or wheel does there
+  function hoverAxes(w, p) {
+    if (!w.showLocks) { w.showLocks = true; requestRender(w); }
+    const lk = lockAt(w, p), zone = lk ? null : axisZone(w, p), A = (lk || zone || '').toUpperCase();
+    w.canvas.style.cursor = lk ? 'pointer' : zone === 'x' ? 'ew-resize' : zone === 'y' ? 'ns-resize' : '';
+    w.canvas.title = lk ? (isLocked(w, lk) ? `${A} axis locked: click to unlock` : `Lock the ${A} axis: zooming, panning and playing leave its range as it is`)
+      : zone ? `${A} axis: drag to move it, turn the wheel to zoom it, double-click to type its range` + (isLocked(w, zone) ? ' (locked)' : '') : '';
+  }
+  // the two locks in the lower left corner, X and Y: shown while the pointer is over the graph, or while locked
+  function drawLocks(w, ctx, th, ch) {
+    w.lockHits = [];
+    if (!w.lay || (w.display.look && w.display.look.showAxes === false)) return;
+    for (const [axis, x] of [['x', 4], ['y', 28]]) {
+      const on = isLocked(w, axis);
+      if (!on && !w.showLocks) continue;
+      const y = ch - 22;
+      w.lockHits.push({ axis, x, y, w: 22, h: 20 });
+      padlock(ctx, x + 2, y + 3, on, axis.toUpperCase(), th);
+    }
+  }
+  function padlock(ctx, x, y, on, letter, th) { // 10 × 13 px: shackle closed (locked) or swung open, the axis letter beside
+    const col = on ? '#1883d7' : th.muted;
+    ctx.save(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.beginPath();
+    if (on) { ctx.moveTo(x + 2, y + 6); ctx.lineTo(x + 2, y + 4); ctx.arc(x + 5, y + 4, 3, Math.PI, 0); ctx.lineTo(x + 8, y + 6); }
+    else { ctx.moveTo(x + 5, y + 6); ctx.lineTo(x + 5, y + 2); ctx.arc(x + 8, y + 2, 3, Math.PI, 0); ctx.lineTo(x + 11, y + 3.5); }
+    ctx.stroke();
+    if (on) ctx.fillRect(x, y + 6, 10, 7); else { ctx.lineWidth = 1.2; ctx.strokeRect(x + 0.6, y + 6.6, 8.8, 5.8); }
+    ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = on ? th.text : th.muted;
+    ctx.fillText(letter, x + 12, y + 9);
+    ctx.restore();
+  }
   function zoom(w, factor, center) {
     if (w.kind === 'instrument') return;
     const v = w.view, c = center ?? (v.x0 + v.x1) / 2;
@@ -620,6 +683,7 @@
         ctx.restore(); if (i === 0) w.lay = lay;
       });
     } else w.lay = PLOT.drawXY(ctx, cw, ch, th, opt);
+    drawLocks(w, ctx, th, ch);
     if (d.text) drawTextBox(ctx, w.lay ? w.lay.rect : { x: 8, y: 8 }, d.text, th);
     // status
     const n = d.y.length;
@@ -809,7 +873,13 @@
         w.canvas.addEventListener('pointermove', mv); w.canvas.addEventListener('pointerup', up); return;
       }
       if (!w.lay || !w.lay.ax || w.kind === 'instrument') return;
-      const p = pt(e); if (!inRect(p, w.lay.rect)) return;
+      const p = pt(e);
+      if (e.button === 0) { // the axis locks in the corner; a drag on an axis moves that axis
+        const lk = lockAt(w, p); if (lk) { setLock(w, lk, !isLocked(w, lk)); return; }
+        const zone = axisZone(w, p);
+        if (zone) { w.canvas.setPointerCapture(e.pointerId); drag = { axisDrag: zone, sx: p.px, sy: p.py, view: Object.assign({}, w.view), ax: w.lay.ax, ay: w.lay.ay, y0: w.view.y0, y1: w.view.y1 }; return; }
+      }
+      if (!inRect(p, w.lay.rect)) return;
       w.canvas.setPointerCapture(e.pointerId);
       if (w.kind === '1d' && e.button === 0 && !e.ctrlKey && !e.altKey && root.PICK && root.PICK.down(w, p, e)) { pickDrag = true; return; } // Value picker
       const panMode = e.button === 1 || e.button === 2 || e.ctrlKey || e.altKey;
@@ -821,23 +891,33 @@
       if (!w.lay || !w.lay.ax) return;
       const p = pt(e), x = w.lay.ax.fromPx(p.px), y = w.lay.ay.fromPx(p.py);
       if (pickDrag) { root.PICK.move(w, p); return; }
+      if (drag && drag.axisDrag === 'y') { // dragging the Y axis moves its range with the pointer
+        if (w.display.fixedY) { lockedNote(w, 'y'); return; }
+        const a = drag.ay.fromPx(drag.sy), b = drag.ay.fromPx(p.py);
+        w.display.zoomY = w.display.logY && a > 0 && b > 0 ? [drag.y0 * a / b, drag.y1 * a / b] : [drag.y0 + a - b, drag.y1 + a - b];
+        requestRender(w); return;
+      }
       if (drag) {
-        if (drag.panMode && w.kind === '1d') {
+        if ((drag.panMode || drag.axisDrag === 'x') && w.kind === '1d') { // panning, or dragging the X axis
+          if (w.display.lockX) { lockedNote(w, 'x'); return; }
           const dxv = drag.ax.fromPx(drag.sx) - drag.ax.fromPx(p.px);
           const [a, b] = extentX(w), span = drag.view.x1 - drag.view.x0;
           let n0 = drag.view.x0 + dxv; n0 = Math.max(a, Math.min(b - span, n0));
           if (!w.display.logX) { w.view.x0 = n0; w.view.x1 = n0 + span; w.autoX = false; viewChanged(w); }
         } else if (!drag.panMode) {
+          if (w.display.lockX && w.kind === '1d') { if (Math.abs(p.px - drag.sx) > 4) lockedNote(w, 'x'); return; } // no zoom box on a locked X
           w.selection = { a: drag.x, b: x, ya: drag.y, yb: y };
           if (w.kind === '3d') drawRubber(w, drag, p); else requestRender(w);
         }
         return;
       }
+      if (w.kind === '1d') hoverAxes(w, p);
       updateCursor(w, x, y, inRect(p, w.lay.rect));
     });
     w.canvas.addEventListener('pointerup', e => {
       if (pickDrag) { pickDrag = false; root.PICK.up(w, pt(e)); return; }
       if (!drag) return;
+      if (drag.axisDrag) { drag = null; return; }
       const p = pt(e), moved = Math.abs(p.px - drag.sx) > 4;
       if (!drag.panMode && moved && w.selection) {
         const a = Math.min(w.selection.a, w.selection.b), b = Math.max(w.selection.a, w.selection.b);
@@ -853,9 +933,16 @@
       } else { w.selection = null; requestRender(w); }
       drag = null;
     });
-    w.canvas.addEventListener('pointerleave', () => { if (w.kind === '3d' && w.display.mode === 'mesh') meshHover(w, null); else if (!drag) updateCursor(w, null, null, false); });
-    w.canvas.addEventListener('dblclick', () => {
+    w.canvas.addEventListener('pointerleave', () => {
+      if (w.kind === '3d' && w.display.mode === 'mesh') meshHover(w, null); else if (!drag) updateCursor(w, null, null, false);
+      if (w.showLocks) { w.showLocks = false; w.canvas.style.cursor = ''; w.canvas.title = ''; requestRender(w); }
+    });
+    w.canvas.addEventListener('dblclick', e => {
       if (w.kind === '3d' && w.display.mode === 'mesh') { w.display.meshYaw = w.display.meshPitch = w.display.meshZoom = null; requestRender(w); return; } // the first view again
+      const p = w.lay ? pt(e) : null;
+      if (p && lockAt(w, p)) return; // two clicks on a lock: on and off again
+      const zone = p && axisZone(w, p);
+      if (zone && root.UI && root.UI.axisDialog) { root.UI.axisDialog(w, zone); return; } // type the axis' range
       resetView(w);
     });
     w.canvas.addEventListener('wheel', e => {
@@ -868,7 +955,8 @@
         w.display.sideband *= e.deltaY > 0 ? 1 / 1.01 : 1.01; requestRender(w); return;
       }
       const p = pt(e), f = e.deltaY > 0 ? 1.25 : 0.8;
-      if (e.shiftKey && w.kind === '1d') {
+      if (w.kind === '1d' && (e.shiftKey || axisZone(w, p) === 'y')) { // Shift+wheel, or the wheel over the Y axis: zoom Y
+        if (w.display.fixedY) { lockedNote(w, 'y'); return; }
         const c = w.lay.ay.fromPx(p.py), [y0, y1] = [w.view.y0, w.view.y1];
         w.display.zoomY = w.display.logY ? [Math.max(1e-30, y0 * f), y1 * f] : [c - (c - y0) * f, c + (y1 - c) * f];
         requestRender(w); return;
@@ -1110,6 +1198,7 @@
   // "Play without sound": step the visible part through the signal so linked windows animate.
   function playSilent(w, fast) {
     if (!w.data || !w.data.y) throw new Error('Nothing to play');
+    if (w.display.lockX) throw new Error(`${w.label}: the X axis is locked, so the visible part cannot move through the signal. Unlock it (the X lock in the lower left corner of the graph) to play.`);
     stopPlayback(w);
     if (w.autoX) { const [a, b] = extentX(w); setViewX(w, a, a + (b - a) / 10); }
     const stepFrac = S.settings.step / 100, period = fast ? 16 : Math.max(16, (w.view.x1 - w.view.x0) * stepFrac * 1000);
@@ -1214,7 +1303,8 @@
         else { y = new Float64Array(a.ring.length); const tail = a.ring.subarray(a.pos), head = a.ring.subarray(0, a.pos); y.set(tail); y.set(head, tail.length); }
         const t0 = a.mode === 'continuous' ? Math.max(0, a.total - y.length) / fs : a.mode === 'trigger' ? (a.trigTime || 0) - preN / fs : 0;
         w.data = Object.assign({}, w.data, { y, x0: t0, note: a.mode === 'trigger' ? shared.triggers + ' trigger(s)' : undefined });
-        if (w.autoX) fitX(w); else { const span = w.view.x1 - w.view.x0, [, b] = extentX(w); w.view.x1 = b; w.view.x0 = b - span; }
+        if (w.display.lockX) { /* a locked X stays put (kept inside the data by afterData) */ }
+        else if (w.autoX) fitX(w); else { const span = w.view.x1 - w.view.x0, [, b] = extentX(w); w.view.x1 = b; w.view.x0 = b - span; }
         afterData(w);
       }
     }, 1000 / (opts.fps || 20));
@@ -1391,7 +1481,7 @@
   }
   function initTabs() { if (!curTab) selectTab(addTab()); }
 
-  root.APP = { S, Win, createWindow, derive, closeWindow, activate, setHidden, hiddenWins, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
+  root.APP = { S, Win, createWindow, derive, closeWindow, activate, setLock, isLocked, setHidden, hiddenWins, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
     setViewX, resetView, zoom, pan, fitX, extentX, arrange, organizeSoon, toggleMax, openSignal, openXY, copyVisible, replaceSourceData,
     playSound, playSilent, stopPlayback, startAcquisition, stopAcquisition, restartAcquisition, resetAcquisition, afterData, emit, serialize, loadWorkspace, toolFromWindow, applyTool,
     saveSettings, applyTheme, readTheme, isDark, toggleDark, setWindowStyle, WINDOW_STYLES, valueAt, related, peaksOf, setPeaks, onChange: f => S.listeners.add(f), DEFAULT_SETTINGS, isOpen,

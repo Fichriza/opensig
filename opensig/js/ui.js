@@ -671,6 +671,38 @@
     applyTimeAxis(w, v);
     APP.resetView(w);
   }
+  // a double-click on an axis of a signal graph: its range typed in, and its lock. A range typed here also changes a
+  // locked axis (the lock stops only the mouse, the keys and playback). Y without the lock: a zoom that a double-click in
+  // the graph resets; with it: a fixed range (the same as in Axes settings)
+  async function axisDialog(w, axis) {
+    if (!w || w.kind !== '1d' || !w.data) return;
+    const d = w.data, p6 = v => +(+v).toPrecision(6), unit = u => u ? ` (${u})` : '';
+    if (axis === 'x') {
+      const [a, b] = APP.extentX(w), clock = APP.clockOf(w) != null;
+      const v = await dialog({ title: `X-axis of ${w.label}`, fields: [
+        { key: 'x0', label: 'From' + unit(d.xUnit), type: 'number', value: p6(w.view.x0) },
+        { key: 'x1', label: 'To' + unit(d.xUnit), type: 'number', value: p6(w.view.x1) },
+        ...(clock ? [{ type: 'info', label: 'In seconds from the recording start; the axis shows them as clock time.' }] : []),
+        { key: 'lock', label: 'Lock the X-axis: zooming, panning and playing leave this range as it is', type: 'check', value: APP.isLocked(w, 'x') }],
+        extra: [{ label: 'Whole signal', run: (x, inp) => { inp.x0.value = p6(a); inp.x1.value = p6(b); } }],
+        validate: x => !(x.x1 > x.x0) ? '"To" must be greater than "From"' : w.display.logX && !(x.x0 > 0) ? 'A logarithmic axis needs "From" above 0' : null });
+      if (!v) return;
+      APP.setViewX(w, v.x0, v.x1, true); APP.setLock(w, 'x', v.lock);
+      return;
+    }
+    const v = await dialog({ title: `Y-axis of ${w.label}`, fields: [
+      { key: 'y0', label: 'Min' + unit(d.yUnit), type: 'number', value: p6(w.view.y0) },
+      { key: 'y1', label: 'Max' + unit(d.yUnit), type: 'number', value: p6(w.view.y1) },
+      { key: 'lock', label: 'Lock the Y-axis at this range (no automatic scaling)', type: 'check', value: APP.isLocked(w, 'y') }],
+      extra: [{ label: 'Automatic', result: 'auto' }],
+      validate: x => !(x.y1 > x.y0) ? 'Max must be greater than min' : w.display.logY && !(x.y0 > 0) ? 'A logarithmic axis needs a min above 0' : null });
+    if (!v) return;
+    const disp = w.display;
+    if (v === 'auto') Object.assign(disp, { fixedY: null, zoomY: null });
+    else if (v.lock) Object.assign(disp, { fixedY: { min: v.y0, max: v.y1 }, zoomY: null });
+    else Object.assign(disp, { fixedY: null, zoomY: [v.y0, v.y1] });
+    APP.requestRender(w); APP.emit();
+  }
   // the right Y axis of Axes settings, when overlays are on it (Show signals as overlay…): fixed range and title; the
   // title follows the units of its signals until another one is typed
   const rightUnitsOf = w => APP.rightUnits(w);
@@ -977,6 +1009,8 @@
       { label: 'Extract signal part (from–to)…', run: extractPart, en: hasUniform },
       '-',
       { label: 'Axes settings…', key: 'Ctrl+A', run: axesDialog, en: hasWin },
+      { label: 'Lock X-axis', run: () => { const w = need('1d'); APP.setLock(w, 'x', !APP.isLocked(w, 'x')); }, checked: () => has1D() && APP.isLocked(S.active, 'x'), en: has1D },
+      { label: 'Lock Y-axis', run: () => { const w = need('1d'); APP.setLock(w, 'y', !APP.isLocked(w, 'y')); }, checked: () => has1D() && APP.isLocked(S.active, 'y'), en: has1D },
       { label: 'Sample rate change (w/o resampling)…', run: sampleRateChange, en: hasUniform },
       { label: 'Cursor in "sample" units', run: () => { const w = need('1d'); w.display.sampleUnits = !w.display.sampleUnits; }, checked: () => has1D() && !!S.active.display.sampleUnits, en: hasUniform },
       { label: 'Change window title…', run: properties, en: hasWin },
@@ -1188,7 +1222,7 @@
     else if (w.kind === '3d') items = pick([['3D tools', 'Spectrogram view'], ['3D tools', 'Mesh view'], ['3D tools', 'Palette'], ['3D tools', 'Adjust Z-axis…'], ['3D tools', 'Show colour map'], '-',
       ['3D tools', 'Cross sections at the cursor'], ['3D tools', 'Cross section at cursor time (spectrum)'], ['3D tools', 'Cross section at cursor frequency (level over time)'], '-', ['Edit', 'Properties…'], ['Edit', 'Save picture as PNG…'], ['System control', 'Unlink window from parent']]);
     else items = pick([['Signal tools', 'FFT spectrum analysis'], ['3D tools', 'Spectrogram…'], ['Signal tools', 'FFT filter…'], ['Instruments', 'RMS'], ['Instruments', 'Maximum (with marker)'], ['Signal tools', 'Peak detection…'], '-',
-      ['Edit', 'Display style'], ['Edit', 'Axes settings…'], ['Edit', 'Open selection in new window'], ['Play & navigate', 'Play visible segment only (with sound)'], '-',
+      ['Edit', 'Display style'], ['Edit', 'Axes settings…'], ['Edit', 'Lock X-axis'], ['Edit', 'Lock Y-axis'], ['Edit', 'Open selection in new window'], ['Play & navigate', 'Play visible segment only (with sound)'], '-',
       ['Edit', 'Properties…'], ['File', 'Save signal as…'], ['Edit', 'Save picture as PNG…'], ['System control', 'Unlink window from parent']]);
     if (UI.extraWindowItems) { const extra = UI.extraWindowItems(w); if (extra.length) items = items.concat(['-'], extra); }
     if (!top) items = items.concat(['-', { label: 'Hide window', run: () => hideWindow(w) }]); // not in the Control window's node menu: it has its own
@@ -1415,7 +1449,7 @@
   }
 
   /* ---------- Boot ---------- */
-  const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, confirmBox, toast, windowMenu, popupMenu, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
+  const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, confirmBox, toast, windowMenu, popupMenu, axisDialog, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
     h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, integrateDialog, integrationFields, integrationCheck, integrationParams, MOTION_UNIT_OPTIONS, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
   root.UI = UI;
 

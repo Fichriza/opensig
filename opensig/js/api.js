@@ -82,8 +82,9 @@
     }
     if (b.title != null) { w.title = String(b.title).trim() || w.opLabel || w.title; w.updateTitle(); }
     if (b.view != null) {
-      const v = b.view; if (v === 'all' || v === null) APP.resetView(w);
-      else { const x0 = +v.from, x1 = +v.to; if (!(x1 > x0)) fail(400, 'view: {"from": x0, "to": x1} with to > from, or "all"'); APP.setViewX(w, x0, x1); }
+      const v = b.view; // a view asked for changes a locked X-axis too, as a range typed on the axis does
+      if (v === 'all' || v === null) { const [a, e] = APP.extentX(w); if (w.display.lockX) APP.setViewX(w, a, e, true); APP.resetView(w); }
+      else { const x0 = +v.from, x1 = +v.to; if (!(x1 > x0)) fail(400, 'view: {"from": x0, "to": x1} with to > from, or "all"'); APP.setViewX(w, x0, x1, true); }
     }
     if (b.hidden != null) APP.setHidden([w], !!b.hidden); // as in the Control window: the focus moves off a hidden window
     APP.emit(); await settle([w, ...below(w)]);
