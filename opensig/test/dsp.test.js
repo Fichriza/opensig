@@ -132,6 +132,45 @@ test('CSV with more rows than a function call takes arguments (500 000 rows)', (
   assert.equal(c.columns[2].data[0], 0); assert.equal(c.columns[2].data[n - 1], 9);
 });
 
+test('CSV read in parts gives what the whole text gives', () => {
+  const text = '﻿Time;Accel x;Strain\r\n0;1,5;-2e-3\r\n0,001;2,25;7\r\n\r\n0,002;-0,5;1e2;9\r\n0,003;x;4\r\n';
+  const opts = { decimal: ',', timeColumn: true };
+  const whole = IO.parseCsv(text, opts);
+  assert.equal(whole.separator, ';'); near(whole.sampleRate, 1000, 1e-6);
+  assert.deepEqual(whole.columns.map(c => c.name), ['Accel x', 'Strain', 'Column 4']);
+  assert.deepEqual(Array.from(whole.columns[0].data), [1.5, 2.25, -0.5, 0]); // "x" reads as 0
+  assert.deepEqual(Array.from(whole.columns[1].data), [-0.002, 7, 100, 4]);
+  assert.deepEqual(Array.from(whole.columns[2].data), [0, 0, 9, 0]);         // a longer row adds a column, 0 elsewhere
+  for (let step = 1; step < 9; step++) { // the same, pushed a few characters at a time (lines cut anywhere)
+    const r = IO.csvReader(Object.assign({ size: text.length }, opts));
+    for (let i = 0; i < text.length; i += step) r.push(text.slice(i, i + step));
+    const parts = r.end();
+    assert.equal(parts.separator, whole.separator); assert.equal(parts.sampleRate, whole.sampleRate);
+    parts.columns.forEach((c, i) => assert.deepEqual(Array.from(c.data), Array.from(whole.columns[i].data)));
+  }
+  // values are doubles, exactly as parseFloat reads them
+  const nums = ['0.1', '123456.789', '-1.7976931348623157e308', '5e-324', '1e23', '0.30000000000000004', '12abc', 'Infinity'];
+  const c = IO.parseCsv(nums.join('\n')).columns[0].data;
+  nums.forEach((s, i) => assert.ok(Object.is(c[i], parseFloat(s)), s));
+  // ignored columns are not kept; header row given
+  const g = IO.parseCsv('skip me\nt a b\n1 2 3\n4 5 6', { headerRow: 2, ignore: [2] });
+  assert.equal(g.separator, ' '); assert.deepEqual(g.columns.map(x => x.name), ['t', 'b']); assert.deepEqual(Array.from(g.columns[1].data), [3, 6]);
+  assert.throws(() => IO.parseCsv('\n \n'), /No data found/); assert.throws(() => IO.parseCsv('a,b\nc,d'), /No numeric rows/);
+});
+
+test('CSV of 2 million rows read in parts, arrays sized from the file size', () => {
+  const n = 2000000, parts = [];
+  let chunk = '';
+  for (let i = 0; i < n; i++) { chunk += (i / 1000).toFixed(3) + ',' + (i % 13) + '\n'; if (chunk.length > 1 << 20) { parts.push(chunk); chunk = ''; } }
+  parts.push(chunk);
+  const size = parts.reduce((s, p) => s + p.length, 0), r = IO.csvReader({ timeColumn: true, size });
+  parts.forEach(p => r.push(p));
+  const res = r.end();
+  assert.equal(res.columns.length, 1); assert.equal(res.columns[0].data.length, n); near(res.sampleRate, 1000, 1e-6);
+  assert.equal(res.columns[0].data[n - 1], (n - 1) % 13); assert.ok(res.columns[0].data instanceof Float64Array);
+  assert.equal(res.columns[0].data.buffer.byteLength, n * 8); // cut to length
+});
+
 test('signal calculator expressions', () => {
   const W = { 1: { y: Float64Array.from([1, 2, 3]), x0: 0, dx: 1 }, 2: { y: Float64Array.from([4, 5, 6, 7]), x0: 0, dx: 1 } };
   const run = s => EXPR.evaluate(EXPR.parse(s), n => W[n]);

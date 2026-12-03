@@ -158,7 +158,7 @@
       if (r) return importRaw(file, r.type);
       return;
     }
-    return importCsvText(await file.text(), file.name);
+    return importCsvFile(file);
   }
 
   async function importRaw(file, type) {
@@ -205,6 +205,52 @@
     const fs = res.sampleRate || r.fs || 1;
     res.columns.forEach(c => APP.openSignal(c.data, fs, `${name} – ${c.name}`, { type: 'file', name }));
     toast(`Imported ${res.columns.length} column(s), ${res.columns[0].data.length} rows at ${PLOT.fmt(fs, fs)} Hz`);
+  }
+
+  // A CSV / text file of any size: the settings from a preview of its start, then the file read in parts of 8 MB, each
+  // turned into numbers at once, so the file is never held whole as text (a JavaScript string holds at most ~512 MB).
+  // A file of more than 32 MB shows its progress, with Cancel.
+  const PART = 8 << 20;
+  const partOf = (file, a, b) => file.slice ? file.slice(a, b).arrayBuffer() : file.arrayBuffer().then(buf => buf.slice(a, b));
+  const mbOf = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+  async function importCsvFile(file) {
+    const name = file.name, size = file.size || 0;
+    let head = new TextDecoder().decode(await partOf(file, 0, Math.min(size, 1 << 16)));
+    if (size > 1 << 16 && head.lastIndexOf('\n') > 0) head = head.slice(0, head.lastIndexOf('\n')); // whole lines only
+    const r = await csvDialog(head, 'ASCII / CSV import');
+    if (!r) return;
+    const reader = IO.csvReader(Object.assign(csvOptions(r), { size })), dec = new TextDecoder();
+    let stop = false, done = false, show = () => {}, ctl = null;
+    if (size > 4 * PART) {
+      ctl = {};
+      const fill = h('div'), bar = h('div', { class: 'upd-bar', role: 'progressbar', 'aria-label': 'Reading ' + name, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, fill);
+      const text = h('div', {}, `0 of ${mbOf(size)} MB`);
+      dialog({ title: 'Reading ' + name, intro: 'The file is read in parts and turned into signals as it goes.', fields: [{ type: 'info', label: h('div', {}, text, bar) }], ok: false, cancel: 'Cancel', control: ctl })
+        .then(() => { if (!done) stop = true; });
+      show = at => {
+        const pct = Math.min(100, Math.round(100 * at / size));
+        fill.style.width = pct + '%'; bar.setAttribute('aria-valuenow', pct);
+        text.textContent = `${mbOf(at)} of ${mbOf(size)} MB · ${reader.rows.toLocaleString('en-US')} rows`;
+      };
+    }
+    let res;
+    try {
+      for (let a = 0; a < size; a += PART) {
+        const b = Math.min(size, a + PART), buf = await partOf(file, a, b);
+        if (stop) break;
+        reader.push(dec.decode(buf, { stream: b < size }));
+        show(b);
+        if (ctl) await new Promise(go => setTimeout(go, 0)); // lets the bar move and Cancel be clicked
+        if (stop) break;
+      }
+      if (stop) { toast(`Reading ${name} cancelled`); return; }
+      reader.push(dec.decode());
+      res = reader.end();
+    } finally { done = true; if (ctl && ctl.close) ctl.close(); }
+    const fs = res.sampleRate || r.fs || 1, rows = res.columns[0].data.length, n = res.columns.length;
+    // the columns become the windows' data as they are (no copy: a large file's columns can be hundreds of MB)
+    res.columns.forEach(c => APP.createWindow({ kind: '1d', title: `${name} – ${c.name}`, data: { y: c.data, x0: 0, dx: 1 / fs, xUnit: 's', yUnit: '' }, source: { type: 'file', name } }));
+    toast(`Imported ${n} column(s), ${rows.toLocaleString('en-US')} rows at ${PLOT.fmt(fs, fs)} Hz`);
   }
 
   async function fromClipboard() {

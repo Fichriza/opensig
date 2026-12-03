@@ -208,7 +208,7 @@
       const path = await HOST.pickFile('Video files (*.mp4;*.m4v;*.mov;*.webm;*.ogv;*.mkv)|*.mp4;*.m4v;*.mov;*.webm;*.ogv;*.mkv|All files (*.*)|*.*');
       if (!path) return;
       let buf = null;
-      return then({ name: baseName(path), path, size: 0, arrayBuffer: async () => buf || (buf = (await HOST.readFile(path)).buffer) });
+      return then({ name: baseName(path), path, size: 0, arrayBuffer: async () => buf || (buf = await (await HOST.fileAt(path)).arrayBuffer()) });
     }
     UI.pickFiles(ACCEPT, mode);
   }

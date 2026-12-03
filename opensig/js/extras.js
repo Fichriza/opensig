@@ -23,9 +23,9 @@
     get() { try { return JSON.parse(localStorage.getItem('opensig.recent') || '{"signals":[],"workspaces":[]}'); } catch (e) { return { signals: [], workspaces: [] }; } },
     add(kind, path) { if (!path) return; const r = this.get(); r[kind] = [path].concat(r[kind].filter(p => p !== path)).slice(0, 10); try { localStorage.setItem('opensig.recent', JSON.stringify(r)); } catch (e) { /* ignore */ } }
   };
-  // File-like wrapper around bytes read by the desktop host
-  const fileLike = f => ({ name: f.name, path: f.path, size: f.buffer.byteLength, lastModified: f.lastModified || Date.now(),
-    arrayBuffer: async () => f.buffer, text: async () => new TextDecoder().decode(f.buffer) });
+  // File-like wrapper around bytes read by the desktop host, or around a file not read yet (read when needed, in parts)
+  const fileLike = f => !f.buffer ? HOST.diskFile(f) : ({ name: f.name, path: f.path, size: f.buffer.byteLength, lastModified: f.lastModified || Date.now(),
+    arrayBuffer: async () => f.buffer, text: async () => new TextDecoder().decode(f.buffer), slice: (a, b) => ({ arrayBuffer: async () => f.buffer.slice(a, b) }) });
 
   async function addSignals(list, source, fileDate) {
     if (!list.length) throw new Error('No signals found in the file');
@@ -111,12 +111,12 @@
     if (!HOST.available) return false;
     const filter = !accept || /\.wav,\.wave,\.csv/.test(accept) ? `All supported files|${ALL_EXT}|All files (*.*)|*.*` : filterFor(accept);
     guard(async () => {
-      const files = await HOST.openFiles(filter, mode !== 'replace');
+      const files = await HOST.openFiles(filter, mode !== 'replace', true); // paths: each file is read by its opener
       for (const f of files || []) await UI.openFile(fileLike(f), mode === 'auto' ? null : mode);
     })();
     return true;
   };
-  const openPath = path => guard(async () => { const f = await HOST.readFile(path); await UI.openFile(fileLike(f), /\.(osw|json)$/i.test(path) ? 'workspace' : null); })();
+  const openPath = path => guard(async () => { await UI.openFile(await HOST.fileAt(path), /\.(osw|json)$/i.test(path) ? 'workspace' : null); })();
 
   async function replaceWith(file) {
     const w = S.wins.get(replaceTarget) || need('1d');
@@ -147,8 +147,8 @@
     // reload referenced source files (workspace saved without data, desktop app)
     for (const x of ws.windows) if (!x.data && x.sourcePath && (!x.op || x.frozen)) {
       try {
-        const f = await HOST.readFile(x.sourcePath), sigs = [];
-        const ids = new Set(S.wins.keys()); await UI.openFile(fileLike(f), null);
+        const f = await HOST.fileAt(x.sourcePath), sigs = [];
+        const ids = new Set(S.wins.keys()); await UI.openFile(f, null);
         for (const w of S.wins.values()) if (!ids.has(w.id)) { sigs.push(w); }
         if (sigs[0]) { const d = sigs[0].data; x.data = { y: IO.f32ToB64(d.y), x0: d.x0, dx: d.dx, xUnit: d.xUnit, yUnit: d.yUnit }; }
         sigs.forEach(w => APP.closeWindow(w));

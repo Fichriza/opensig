@@ -349,7 +349,7 @@
     root.AUTOMATION_ACTIVE = true;
     try {
       for (let k = 0; k < files.length; k++) {
-        const f = files[k].file || UI.fileLike(await HOST.readFile(files[k].path)), base = UI.baseName(f.name);
+        const f = files[k].file || await HOST.fileAt(files[k].path), base = UI.baseName(f.name);
         toast(`Batch ${k + 1}/${files.length}: ${f.name}`);
         const ws2 = JSON.parse(JSON.stringify(template));
         await APP.loadWorkspaceSmart(ws2, f);
@@ -410,7 +410,7 @@
   }
   async function runCommand(args) {
     const cmd = (args[0] || '').toLowerCase(), a1 = args[1], a2 = args[2];
-    const fileOf = async p => UI.fileLike(await HOST.readFile(p));
+    const fileOf = p => HOST.fileAt(p);
     switch (cmd) {
       case '-closeall': [...S.wins.values()].forEach(w => APP.closeWindow(w)); return '';
       case '-loadsws': { const f = await HOST.readFile(a1); await APP.loadWorkspaceSmart(JSON.parse(new TextDecoder().decode(f.buffer)), a2 ? await fileOf(a2) : null, a1); await settle(); return ''; }

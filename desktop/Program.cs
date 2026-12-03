@@ -277,7 +277,7 @@ class MainForm : Form
     readonly Dictionary<int, TcpListener> tcpServers = new Dictionary<int, TcpListener>();
     readonly Dictionary<string, TcpClient> tcpClients = new Dictionary<string, TcpClient>();
     readonly Dictionary<string, SerialPort> serial = new Dictionary<string, SerialPort>();
-    readonly Dictionary<string, string> media = new Dictionary<string, string>(); // video files served from disk: token → path
+    readonly Dictionary<string, string> media = new Dictionary<string, string>(); // files served from disk (videos, opened files): token → path
     readonly Dictionary<string, TaskCompletionSource<Dictionary<string, object>>> apiWaits = new Dictionary<string, TaskCompletionSource<Dictionary<string, object>>>();
     readonly object apiLock = new object();
     readonly List<TcpListener> apiListeners = new List<TcpListener>();
@@ -443,7 +443,8 @@ class MainForm : Form
         lock (media) known = parts.Length > 1 && media.TryGetValue(parts[1], out path);
         if (!known || !File.Exists(path)) return env.CreateWebResourceResponse(null, 404, "Not Found", "Content-Type: text/plain");
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        string mime = ext == ".webm" ? "video/webm" : ext == ".ogv" ? "video/ogg" : ext == ".mov" ? "video/quicktime" : ext == ".mkv" ? "video/x-matroska" : "video/mp4";
+        string mime = ext == ".webm" ? "video/webm" : ext == ".ogv" ? "video/ogg" : ext == ".mov" ? "video/quicktime" : ext == ".mkv" ? "video/x-matroska"
+            : ext == ".mp4" || ext == ".m4v" ? "video/mp4" : "application/octet-stream";
         long size = new FileInfo(path).Length, start = 0, end = size - 1;
         string range = null;
         try { if (req.Headers.Contains("Range")) range = req.Headers.GetHeader("Range"); } catch (Exception) { range = null; }
@@ -502,22 +503,28 @@ class MainForm : Form
                     {
                         d.Filter = S(m, "filter").Length > 0 ? S(m, "filter") : "All files (*.*)|*.*";
                         d.Multiselect = B(m, "multi");
+                        bool lazy = B(m, "lazy"); // paths, sizes and times only: the page reads each file when it needs it (mediaUrl)
                         List<object> files = new List<object>();
                         if (d.ShowDialog(this) == DialogResult.OK)
-                            foreach (string p in d.FileNames) files.Add(FileEntry(p));
+                            foreach (string p in d.FileNames) files.Add(lazy ? FileInfoEntry(p) : FileEntry(p));
                         Reply(id, true, files, null);
                     }
                     break;
                 }
             case "readFile": Reply(id, true, FileEntry(S(m, "path")), null); break;
-            case "mediaUrl": // a video file streamed from disk (in byte ranges, so it can seek) instead of read whole
-                {
+            case "mediaUrl": // a file served from disk (whole or in byte ranges: a video seeks, a large CSV is read in parts)
+                {               // as bytes, instead of read whole into base64 text
                     string path = S(m, "path");
                     if (!File.Exists(path)) { Reply(id, false, null, "File not found: " + path); break; }
-                    string token = Guid.NewGuid().ToString("N");
-                    lock (media) media[token] = path;
-                    Reply(id, true, new Dictionary<string, object> { { "url", "https://" + Host + "/__media/" + token + "/" + Uri.EscapeDataString(Path.GetFileName(path)) },
-                        { "size", new FileInfo(path).Length } }, null);
+                    string token = null;
+                    lock (media)
+                    {
+                        foreach (KeyValuePair<string, string> kv in media) if (string.Equals(kv.Value, path, StringComparison.OrdinalIgnoreCase)) { token = kv.Key; break; }
+                        if (token == null) { token = Guid.NewGuid().ToString("N"); media[token] = path; }
+                    }
+                    Dictionary<string, object> r = FileInfoEntry(path);
+                    r["url"] = "https://" + Host + "/__media/" + token + "/" + Uri.EscapeDataString(Path.GetFileName(path));
+                    Reply(id, true, r, null);
                     break;
                 }
             case "pickFile": // a path only: the file is read in parts (readRange)
@@ -540,6 +547,25 @@ class MainForm : Form
                         if (n < b.Length) Array.Resize(ref b, n);
                         long mtime = (long)(File.GetLastWriteTimeUtc(p) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
                         Reply(id, true, new Dictionary<string, object> { { "size", size }, { "mtime", mtime }, { "b64", Convert.ToBase64String(b) } }, null);
+                    }
+                    break;
+                }
+            case "readPart": // up to 64 MB of a file from offset, handed to the page in shared memory: no base64, no copy on the
+                {             // way. The page gets it as an ArrayBuffer in a "sharedbufferreceived" event that names this request.
+                    string p = S(m, "path"); long off = Math.Max(0, L(m, "offset")); int len = Math.Max(0, Math.Min(I(m, "length", 0), 64 << 20));
+                    using (FileStream f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+                    {
+                        long size = f.Length; int n = off < size ? (int)Math.Min(len, size - off) : 0, done = 0, r;
+                        using (CoreWebView2SharedBuffer sb = web.CoreWebView2.Environment.CreateSharedBuffer((ulong)Math.Max(1, n)))
+                        {
+                            if (n > 0)
+                            {
+                                f.Seek(off, SeekOrigin.Begin);
+                                byte[] b = new byte[Math.Min(n, 1 << 20)];
+                                using (Stream w = sb.OpenStream()) while (done < n && (r = f.Read(b, 0, Math.Min(b.Length, n - done))) > 0) { w.Write(b, 0, r); done += r; }
+                            }
+                            web.CoreWebView2.PostSharedBufferToScript(sb, CoreWebView2SharedBufferAccess.ReadOnly, json.Serialize(new Dictionary<string, object> { { "id", id }, { "size", done } }));
+                        }
                     }
                     break;
                 }
@@ -796,6 +822,12 @@ class MainForm : Form
     Dictionary<string, object> FileEntry(string p)
     {
         return new Dictionary<string, object> { { "path", p }, { "name", Path.GetFileName(p) }, { "b64", Convert.ToBase64String(File.ReadAllBytes(p)) } };
+    }
+    static Dictionary<string, object> FileInfoEntry(string p)
+    {
+        FileInfo f = new FileInfo(p);
+        return new Dictionary<string, object> { { "path", p }, { "name", f.Name }, { "size", f.Length },
+            { "mtime", (long)(f.LastWriteTimeUtc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds } };
     }
 
     // HTTPS proxy for AI providers (avoids browser CORS limits). Runs off the UI thread.

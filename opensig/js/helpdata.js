@@ -106,7 +106,7 @@ ${SEE('zoom', 'cursors', 'harmonic')}`),
 <table class="hv-table"><tr><th>Format</th><th>Notes</th></tr>
 <tr><td>WAV</td><td>8/16/24/32-bit and float, any number of channels; display settings saved by OpenSig are restored</td></tr>
 <tr><td>FLAC, MP3, OGG, AIFF, M4A</td><td>Decoded audio</td></tr>
-<tr><td>ASCII / CSV</td><td>One or more columns; ${P('File', 'ASCII / CSV files', 'Import ASCII / CSV…')} asks for separators, header lines and the sampling rate. A file that another program keeps writing can be ${L('followcsv', 'followed')}.</td></tr>
+<tr><td>ASCII / CSV</td><td>One or more columns; ${P('File', 'ASCII / CSV files', 'Import ASCII / CSV…')} asks for separators, header lines and the sampling rate. A large file is read in parts: from 32 MB on, a bar shows how far it is, and <b>Cancel</b> stops it. Files of several hundred MB open; what limits the size is the computer's memory, about 8 bytes per value (a file of 11 million rows and 4 columns takes about 350 MB). A file that another program keeps writing can be ${L('followcsv', 'followed')}.</td></tr>
 <tr><td>Raw binary</td><td>32-bit float, 16-bit and 8-bit signed or unsigned, from ${P('File', 'Raw binary files', 'Import')}</td></tr>
 <tr><td>MATLAB .mat</td><td>Version 5 (also compressed, with structs) and 7.3</td></tr>
 <tr><td>NumPy .npy / .npz</td><td>Numeric arrays</td></tr>
