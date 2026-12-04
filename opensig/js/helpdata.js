@@ -179,7 +179,7 @@ ${SEE('batch', 'customtools')}`),
       T('batch', 'Batch file processing', ['batch', 'automation', 'command line', 'script generator'], `
 <p>${P('File', 'Batch file processing…')} runs the current set of analysis windows over many files: each file replaces the source signal in turn, and the results (instrument values, saved signals or pictures) are written to a folder.</p>
 <p>In the desktop app, ${P('File', 'Batch file processing script generator…')} writes a <code>.bat</code> file built on the command-line switches of <code>OpenSig.exe</code>, for example <code>-loadsws</code>, <code>-getvalue</code> and <code>-saveascii</code>. Run <code>OpenSig.exe -help</code> for the full list.</p>
-<p>Programs can also drive OpenSig while it runs through the ${L('api', 'HTTP API')}.</p>`),
+<p>Programs can also drive OpenSig while it runs through the ${L('api', 'HTTP API')}, and AI assistants through the ${L('mcp', 'MCP server')}.</p>`),
       T('api', 'HTTP API', ['api', 'http api', 'rest', 'json', 'python', 'matlab', 'labview', 'powershell', 'curl', 'remote control', 'port', 'apistart'], `
 <p>In the desktop app, ${P('System control', 'HTTP API…')} lets any program on this PC that can send HTTP requests, such as a Python script, PowerShell or curl, use OpenSig: list the windows, read signals, spectra and instrument values, send signals, add analyses and calculations, and run the ${L('batch', 'command-line commands')}. Requests and answers are JSON.</p>
 <ul><li>Tick <b>Answer HTTP requests from programs on this PC</b> and choose the port (8790 by default). OpenSig remembers the choice and starts the API at every start. In a batch file, <code>OpenSig.exe -apistart [port]</code> starts it for this session only (and OpenSig, if it is not running); <code>-apistop</code> stops it.</li>
@@ -239,7 +239,41 @@ print(call("GET", "/values"))          # {'W3': {'title': 'RMS', 'value': 0.7071
 Invoke-RestMethod "$api/windows"
 Invoke-RestMethod "$api/command" -Method Post -ContentType application/json -Body '{"args": ["-loadsws", "C:\\\\test\\\\rms.osw", "C:\\\\data\\\\input.wav"]}'
 (Invoke-RestMethod "$api/values").W3.value</pre>
-${SEE('batch', 'calculator', 'instruments')}`),
+${SEE('mcp', 'batch', 'calculator', 'instruments')}`),
+      T('mcp', 'MCP server (AI assistants)', ['mcp', 'model context protocol', 'ai', 'assistant', 'claude', 'cursor', 'llm', 'agent', 'tools', 'chatbot'], `
+<p>AI assistants that use the Model Context Protocol (MCP), such as Claude Desktop, Claude Code or Cursor, can work with OpenSig in the desktop app: list the windows, open files, read signals, spectra and instrument values, add analyses and calculations, look at a graph, and run the ${L('batch', 'command-line commands')}. You see every change in OpenSig as it happens.</p>
+<h2>Setting it up</h2>
+<p>${P('System control', 'MCP server…')} shows the settings with the path of this <code>OpenSig.exe</code>, ready to copy:</p>
+<ul><li>Apps with an <code>mcpServers</code> list in their settings file (Claude Desktop: <code>claude_desktop_config.json</code>; Cursor: <code>mcp.json</code>):
+<pre>{
+  "mcpServers": {
+    "opensig": { "command": "C:\\\\path\\\\to\\\\OpenSig.exe", "args": ["--mcp"] }
+  }
+}</pre></li>
+<li>Claude Code, in a terminal: <code>claude mcp add opensig -- "C:\\path\\to\\OpenSig.exe" --mcp</code></li>
+<li>Other apps: the command <code>OpenSig.exe</code> with the argument <code>--mcp</code> (the stdio way of MCP).</li>
+<li>Apps that connect to an address instead: <code>http://127.0.0.1:8790/mcp</code> while the ${L('api', 'HTTP API')} is on (with its port).</li></ul>
+<p>The assistant's app starts <code>OpenSig.exe --mcp</code> in the background. It tells the assistant which tools there are without starting OpenSig; when the assistant uses a tool, it passes it on to the OpenSig that is running, and starts OpenSig if it is not. Closing the assistant's app leaves OpenSig open.</p>
+<h2>Tools</h2>
+<table class="hv-table"><tr><th>Tool</th><th>What it does</th></tr>
+<tr><td><code>list_windows</code></td><td>the windows of the tab shown: name (<code>W3</code>), title, kind, analysis and its settings, inputs and outputs, number of values, sample rate, units, an instrument's value</td></tr>
+<tr><td><code>open_file</code></td><td>opens a file by its path, as ${P('File', 'Open…')} does. CSV and text files are read with settings the assistant gives (separator, decimal comma, header row, columns to leave out, time column or sample rate), without the import dialog. HDF5, NetCDF, MATLAB 7.3 and raw binary files ask in OpenSig which data to read, and the assistant waits for your answer.</td></tr>
+<tr><td><code>create_signal</code></td><td>a signal window from numbers the assistant sends</td></tr>
+<tr><td><code>read_signal</code></td><td>statistics of a signal or spectrum (count, minimum and maximum with their position, mean, RMS, standard deviation) over a range, and up to 10,000 of its values. When there are more, the range is cut into equal parts and each part gives its lowest and highest value, so peaks are kept. An instrument gives its value.</td></tr>
+<tr><td><code>list_analyses</code></td><td>the analysis types with the settings of the common ones, the instruments, the FFT settings and the calculator's functions</td></tr>
+<tr><td><code>add_analysis</code></td><td>an analysis linked to a window (FFT, spectrogram, filters, octave bands, moving average, ...) or an instrument such as RMS; settings left out take the defaults of the menu's dialog</td></tr>
+<tr><td><code>calculate</code></td><td>a ${L('calculator', 'calculation window')} from a formula such as <code>W1 - W2</code></td></tr>
+<tr><td><code>update_window</code></td><td>changes the title, an analysis's settings, a formula, the zoom, or hides or shows a window</td></tr>
+<tr><td><code>close_window</code></td><td>closes a window</td></tr>
+<tr><td><code>window_image</code></td><td>the graph as a picture, which the assistant can look at</td></tr>
+<tr><td><code>run_command</code></td><td>one command-line command, for example <code>-saveswsd</code> to save the workspace or <code>-saveascii</code> to save a window as CSV</td></tr>
+</table>
+<h2>Good to know</h2>
+<ul><li>Through <code>run_command</code> the assistant can write files and close OpenSig. Check what your assistant's app asks before it uses a tool, and allow only what you want done.</li>
+<li>The tools work on the windows of the tab shown, one request after the other. A tool call waits at most 5 minutes for OpenSig's answer.</li>
+<li>An OpenSig started with another data folder (the <code>OPENSIG_DATA</code> environment variable) is reached only by <code>OpenSig.exe --mcp</code> started with the same <code>OPENSIG_DATA</code>.</li>
+<li><code>OpenSig.exe --mcp</code> writes notes, such as which app connected and when it starts OpenSig, to its error output (stderr), apart from the MCP messages.</li></ul>
+${SEE('api', 'batch')}`),
     ]),
 
     B('displaybook', 'Signal Display', '<p>Navigating, measuring by eye and styling the graphs.</p>', [

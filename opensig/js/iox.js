@@ -434,7 +434,7 @@
       case '-getvalue': { const w = findWin(a1); if (w.kind !== 'instrument' || !w.data) throw new Error(a1 + ' is not an instrument window'); return IO.fmtNum(w.data.value); }
       case '-saveascii': { const w = findWin(a1), d = w.data; await HOST.writeText(a2, IO.toCsv(i => d.x ? d.x[i] : d.x0 + i * d.dx, d.y, true)); return ''; }
       case '-savewav16': case '-savewav32': { const d = findWin(a1).data; await HOST.writeFile(a2, IO.encodeWav([d.y], 1 / d.dx, cmd === '-savewav16' ? 'int16' : 'float32')); return ''; }
-      case '-savebitmap': { const w = findWin(a1); const b = await new Promise(r => w.canvas.toBlob(r, 'image/png')); await HOST.writeFile(a2, await b.arrayBuffer()); return ''; }
+      case '-savebitmap': { const w = findWin(a1); APP.renderNow(w); const b = await new Promise(r => w.canvas.toBlob(r, 'image/png')); await HOST.writeFile(a2, await b.arrayBuffer()); return ''; }
       case '-savesignalmetrics': { const w = findWin(a1); await HOST.writeText(a2, JSON.stringify(SIGMETRICS.compute(APP.visibleData(w)), null, 1)); return ''; }
       case '-extractvaluestocsv': {
         const ins = instruments().sort((a, b) => a.id - b.id), exists = await HOST.call('exists', { path: a1 });

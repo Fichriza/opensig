@@ -1,0 +1,174 @@
+{
+  "about": "OpenSig MCP server: the protocol versions it speaks, the instructions it gives an AI assistant and its tools. Read by the page (js/mcp.js, for http://127.0.0.1:<port>/mcp) and by OpenSig.exe --mcp (stdio), which answers initialize and tools/list itself so OpenSig does not have to start before a tool is used.",
+  "protocolVersions": ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
+  "instructions": "OpenSig is a signal analysis workbench running on this PC. Every signal, spectrum and result is a window named W1, W2, ...; an analysis window is linked to its input window and is recomputed when the input changes. Start with list_windows. Open files with open_file (an absolute path on this PC) or send numbers with create_signal. Add analyses (FFT, spectrogram, filters, octave bands, instruments such as RMS) with add_analysis; list_analyses gives the types and settings. Read results with read_signal and look at a window with window_image. The tools work on the workspace tab that is shown in OpenSig, and the user sees every change there.",
+  "tools": [
+    {
+      "name": "list_windows",
+      "title": "List windows",
+      "description": "List the windows of the workspace tab shown in OpenSig: name (W3), title, kind (1d: signal or spectrum, 3d: spectrogram, instrument, ...), the analysis and its params, input and output windows, number of values, sample rate, units, an instrument's value, and an error if the window could not be computed.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnlyHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "open_file",
+      "title": "Open a file",
+      "description": "Open a signal file or a workspace in OpenSig, as File > Open does: WAV and other audio, CSV / TXT, MAT, NPY / NPZ, EDF / BDF, GDF, UFF / UNV, HDF5 / NetCDF, OpenSig data logs (.sig) and workspaces (.osw, which open in a tab of their own). CSV and text files are read with the csv settings given here, without a dialog. HDF5 / NetCDF, MATLAB 7.3 and raw binary files (.bin, .raw, .dat, .f32, .pcm) make OpenSig ask in its own window which data to read; the call waits until the user answers. Returns the windows that were opened.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "Absolute path of the file on this PC, for example C:\\data\\run1.csv" },
+          "csv": {
+            "type": "object",
+            "description": "For CSV and text files only. Anything left out is detected or takes the default.",
+            "properties": {
+              "separator": { "type": "string", "enum": ["auto", ",", ";", "\t", " "], "description": "Value separator; auto (default) detects it" },
+              "decimalComma": { "type": "boolean", "description": "Numbers are written 1234,5 (default false: 1234.5)" },
+              "headerRow": { "type": "integer", "minimum": 0, "description": "Row with the column names (1-based); 0 (default) finds a header line before the numbers by itself" },
+              "ignoreColumns": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Columns to leave out (1-based)" },
+              "timeColumn": { "type": "boolean", "description": "The first column is time or X and gives the sample rate. Default: true when the first column rises in even steps" },
+              "sampleRate": { "type": "number", "exclusiveMinimum": 0, "description": "Samples per second when there is no time column (default 1)" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+    },
+    {
+      "name": "create_signal",
+      "title": "Create a signal",
+      "description": "Make a new signal window from numbers: y with sampleRate (time in seconds), or y with x for values that are not evenly spaced. channels instead of y makes one window per channel, all with the same sampleRate. Returns the new window(s).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Window title (default: signal)" },
+          "y": { "type": "array", "items": { "type": ["number", "null"] }, "description": "The values; null for a gap" },
+          "channels": { "type": "array", "items": { "type": "array", "items": { "type": ["number", "null"] } }, "description": "Several signals, instead of y" },
+          "sampleRate": { "type": "number", "exclusiveMinimum": 0, "description": "Samples per second" },
+          "x": { "type": "array", "items": { "type": "number" }, "description": "The X value of each y value, instead of sampleRate" },
+          "x0": { "type": "number", "description": "X of the first value with sampleRate (default 0)" },
+          "xUnit": { "type": "string", "description": "Unit of X (default s with sampleRate)" },
+          "yUnit": { "type": "string", "description": "Unit of the values, for example m/s2" }
+        },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+    },
+    {
+      "name": "read_signal",
+      "title": "Read a window's values",
+      "description": "Read what a window holds. A signal or spectrum gives statistics over the range from-to in X units (default: all): count, min and max with their X, mean, RMS and standard deviation, and up to maxPoints values as x and y. When the range holds more values than maxPoints, it is cut into maxPoints/2 equal parts and each part gives its lowest and highest value, so peaks are kept (decimated: true). maxPoints 0 gives the statistics only. Values are given to 7 significant digits, X to 10. An instrument gives its value and unit, a spectrogram its size and axes (use window_image to see it).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window": { "type": ["string", "integer"], "description": "W3, 3 or the window's title" },
+          "from": { "type": "number", "description": "Start of the range in X units (seconds, Hz, ...)" },
+          "to": { "type": "number", "description": "End of the range in X units" },
+          "maxPoints": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Most values to return (default 200)" }
+        },
+        "required": ["window"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "list_analyses",
+      "title": "List analysis types",
+      "description": "What add_analysis takes: the analysis types with the params of the common ones and their defaults, the instruments (with the argument some need), the FFT settings OpenSig uses by default with the spectrum types and windows it knows, and the functions a calculation can use.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnlyHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "add_analysis",
+      "title": "Add an analysis",
+      "description": "Add an analysis window linked to a window, as the Analysis menu does. type fft: a spectrum; params are FFT settings, for example {\"type\": \"Power spectral density (PSD)\", \"window\": \"Hann\", \"mode\": \"segments\", \"segmentCount\": 10, \"dB\": false}; settings left out take OpenSig's Spectral analysis defaults. type spectrogram: {\"segmentLength\": 512, \"overlap\": 75, \"window\": \"Hann\"}. type fftfilter: {\"type\": \"lowpass\" | \"highpass\" | \"bandpass\" | \"bandstop\", \"f1\": Hz, \"f2\": Hz (band types), \"slope\": Hz (0 = brick-wall), \"stopDb\": 200}. type iirfilter (Butterworth): {\"type\": as fftfilter, \"order\": 2 to 12, \"f1\": Hz, \"f2\": Hz}. type octave: {\"fraction\": 1, 3, 6, 9 or 12, \"weighting\": null, \"A\" or \"C\"}. type movavg: {\"len\": samples, \"weighting\": \"Rectangle\"}. Types without params include detrend, removedc, integral, differentiate, envelope and autocorr. Params left out take the defaults the menu's dialog offers. For an instrument (one value, such as RMS or the peak frequency) give instrument instead of type, and arg when it needs one. Returns the new window: an instrument with its value, a signal or spectrum with its statistics (read_signal gives its values).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window": { "type": ["string", "integer"], "description": "The input window: W1, 1 or its title" },
+          "type": { "type": "string", "description": "Analysis type, for example fft, spectrogram, fftfilter, iirfilter, octave, movavg (list_analyses gives them all)" },
+          "params": { "type": "object", "description": "Settings of the analysis" },
+          "instrument": { "type": "string", "description": "Instrument name, for example RMS (list_analyses gives them all)" },
+          "arg": { "description": "The instrument's argument, when it needs one" },
+          "title": { "type": "string", "description": "Title of the new window (default: what it shows)" }
+        },
+        "required": ["window"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+    },
+    {
+      "name": "calculate",
+      "title": "Calculate from windows",
+      "description": "Make a calculation window from a formula over windows and numbers, for example \"W1 - W2\", \"sqrt(W1^2 + W2^2)\" or \"W3 * 9.81\"; list_analyses gives the functions. It is recomputed when its input windows change. Returns the new window with its statistics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expr": { "type": "string", "description": "The formula" },
+          "title": { "type": "string", "description": "Title of the new window" }
+        },
+        "required": ["expr"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+    },
+    {
+      "name": "update_window",
+      "title": "Change a window",
+      "description": "Change a window: its title, an analysis's params (merged into the ones it has; the window and the ones linked to it are recomputed), a calculation's formula, the zoom on the X-axis, or whether it is hidden. Returns the window as it is then.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window": { "type": ["string", "integer"], "description": "W3, 3 or the window's title" },
+          "title": { "type": "string" },
+          "params": { "type": "object", "description": "Analysis settings to change" },
+          "expr": { "type": "string", "description": "New formula of a calculation window" },
+          "view": { "description": "{\"from\": x0, \"to\": x1} to zoom, or \"all\"", "anyOf": [{ "type": "string", "enum": ["all"] }, { "type": "object", "properties": { "from": { "type": "number" }, "to": { "type": "number" } }, "required": ["from", "to"] }] },
+          "hidden": { "type": "boolean", "description": "Hide or show the window" }
+        },
+        "required": ["window"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "close_window",
+      "title": "Close a window",
+      "description": "Close a window. Analyses that were linked to it stay open, unlinked.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "window": { "type": ["string", "integer"], "description": "W3, 3 or the window's title" } },
+        "required": ["window"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "window_image",
+      "title": "Picture of a window",
+      "description": "The window's graph as a PNG picture, as OpenSig shows it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "window": { "type": ["string", "integer"], "description": "W3, 3 or the window's title" } },
+        "required": ["window"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "run_command",
+      "title": "Run an OpenSig command",
+      "description": "Run one OpenSig command-line command, as OpenSig.exe <command> does, and return its output. For example [\"-saveswsd\", \"C:\\\\data\\\\run1.osw\"] saves the workspace with its data, [\"-saveascii\", \"W3\", \"C:\\\\data\\\\w3.csv\"] saves a window as CSV, [\"-savewav32\", \"W1\", \"C:\\\\data\\\\w1.wav\"] as WAV, [\"-savebitmap\", \"W3\", \"C:\\\\data\\\\w3.png\"] as a picture, [\"-loadsws\", \"C:\\\\data\\\\setup.osw\", \"C:\\\\data\\\\new.wav\"] loads a workspace with another input file, [\"-getvalue\", \"W5\"] gives an instrument's value. The other commands: -list, -closeall, -reset, -resetall, -daqstart, -daqstop, -daqreset, -recstart, -recstop, -playnotone, -playwithtone, -playfast, -playinloop, -playstop, -zoomin, -zoomout, -savewav16, -savesignalmetrics, -extractvaluestocsv, -apistart, -apistop, -closeapp. Commands can write files and -closeapp closes OpenSig.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "args": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The command and its arguments" } },
+        "required": ["args"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
+    }
+  ]
+}

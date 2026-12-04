@@ -1482,6 +1482,7 @@
   function initTabs() { if (!curTab) selectTab(addTab()); }
 
   root.APP = { S, Win, createWindow, derive, closeWindow, activate, setLock, isLocked, setHidden, hiddenWins, link, unlink, dependsOn, calcProblem, setCalc, queueCompute, flushNow: () => flush(), busy: () => flushPending || queue.size > 0, recompute, requestRender, visibleData,
+    renderNow: w => { renderQueue.delete(w); render(w); }, // drawn at once, for a picture of it (the next frame may be late in a window that is not in front)
     setViewX, resetView, zoom, pan, fitX, extentX, arrange, organizeSoon, toggleMax, openSignal, openXY, copyVisible, replaceSourceData,
     playSound, playSilent, stopPlayback, startAcquisition, stopAcquisition, restartAcquisition, resetAcquisition, afterData, emit, serialize, loadWorkspace, toolFromWindow, applyTool,
     saveSettings, applyTheme, readTheme, isDark, toggleDark, setWindowStyle, WINDOW_STYLES, valueAt, related, peaksOf, setPeaks, onChange: f => S.listeners.add(f), DEFAULT_SETTINGS, isOpen,

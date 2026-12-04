@@ -34,11 +34,13 @@ Windows. On first start it unpacks itself to `%LOCALAPPDATA%\OpenSig`. The deskt
 - UDP/TCP network receiver/sender and serial input/output,
 - EMF picture export, launching a program on an instrument alarm (asks once per program and session),
 - command-line automation (see below). `host.log` in `%LOCALAPPDATA%\OpenSig` records automation calls and errors,
-- a local HTTP API for programs on the same PC (see below).
+- a local HTTP API for programs on the same PC (see below),
+- an MCP server for AI assistants (see below).
 
 Set `OPENSIG_DEVTOOLS=1` before starting to enable the developer tools, and `OPENSIG_DATA=<folder>` to try a build
-with its own settings and profile in that folder instead of `%LOCALAPPDATA%\OpenSig`. Rebuild after changing anything
-in `opensig/`:
+with its own settings and profile in that folder instead of `%LOCALAPPDATA%\OpenSig` (it also gets an automation pipe
+of its own, so command-line calls and `--mcp` started with the same `OPENSIG_DATA` reach only that copy). Rebuild after
+changing anything in `opensig/`:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File desktop/build.ps1
@@ -141,6 +143,29 @@ curl http://127.0.0.1:8790/api/values
 window fed by `POST /api/windows/W5/samples`), `/api/windows/W1/analyses`, `/api/calculations`, `/api/command` (any
 command-line command); `PUT /api/windows/W1/data` and `/api/workspace`; `PATCH` and `DELETE /api/windows/W3`. Help ▸
 HTTP API has the reference and Python and PowerShell examples. The Mac app has no HTTP API (nor command-line automation).
+
+### MCP server
+
+AI assistants that speak the Model Context Protocol use OpenSig through tools: `list_windows`, `open_file`,
+`create_signal`, `read_signal`, `list_analyses`, `add_analysis`, `calculate`, `update_window`, `close_window`,
+`window_image` and `run_command`. Their names, descriptions and argument schemas are in `opensig/js/mcp-tools.json`;
+`opensig/js/mcp.js` runs them, mostly through the HTTP API's endpoints, and `opensig/js/mcpcore.js` holds the JSON-RPC
+part, the argument check and the statistics with min/max decimation of `read_signal` (tested in `test/mcp.test.js`).
+Two ways in:
+
+- **stdio**: the assistant's app starts `OpenSig.exe --mcp` (`McpBridge` in `desktop/Program.cs`). It answers
+  `initialize`, `ping` and `tools/list` from the copy of `mcp-tools.json` inside the exe, so OpenSig does not start
+  until a tool is used; each `tools/call` goes over the automation pipe (`{"mcp": "<message>"}`) to the running OpenSig,
+  started if needed, whose page answers it.
+- **HTTP**: `POST http://127.0.0.1:8790/mcp` while the HTTP API is on (MCP's Streamable HTTP transport with JSON
+  answers, no event stream: `GET` answers 405, a message without an `id` answers 202).
+
+```json
+{ "mcpServers": { "opensig": { "command": "C:\\path\\to\\OpenSig.exe", "args": ["--mcp"] } } }
+```
+
+System control ▸ MCP server… shows this with the real path, and the `claude mcp add` command for Claude Code. Help ▸ MCP
+server has the user's reference.
 
 ## Features
 

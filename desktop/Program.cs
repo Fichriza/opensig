@@ -25,7 +25,18 @@ using Microsoft.Web.WebView2.WinForms;
 
 static class Program
 {
-    public const string PipeName = "OpenSig.Automation";
+    // The automation pipe. An OpenSig with another data folder (OPENSIG_DATA, to try a build apart) has a pipe of its
+    // own, so command-line calls and OpenSig.exe --mcp started with the same OPENSIG_DATA reach that OpenSig only.
+    public static readonly string PipeName = PipeNameFor(Environment.GetEnvironmentVariable("OPENSIG_DATA"));
+    static string PipeNameFor(string data)
+    {
+        if (string.IsNullOrEmpty(data)) return "OpenSig.Automation";
+        using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())
+        {
+            byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(data).TrimEnd('\\').ToLowerInvariant()));
+            return "OpenSig.Automation." + BitConverter.ToString(h, 0, 6).Replace("-", "").ToLowerInvariant();
+        }
+    }
     public static string[] StartArgs = new string[0];
 
     [STAThread]
@@ -42,6 +53,7 @@ static class Program
                 return Assembly.Load(b);
             }
         };
+        if (args.Length > 0 && (args[0] == "--mcp" || args[0].Equals("-mcp", StringComparison.OrdinalIgnoreCase))) return McpBridge.Run();
         if (args.Length > 0 && args[0].StartsWith("/updated=", StringComparison.OrdinalIgnoreCase))
         {   // started by the version this one replaced (portable copy): it is closing, so it can let go of the profile first
             int pid;
@@ -213,6 +225,7 @@ static class Automation
         "  -extractvaluestocsv <file.csv>           append all instrument values as one CSV row\r\n" +
         "  -waitms <milliseconds>\r\n" +
         "  -apistart [port] | -apistop               local HTTP API on 127.0.0.1 (default port 8790)\r\n" +
+        "  --mcp                                    MCP server on stdin/stdout for AI assistants (Help > MCP server)\r\n" +
         "Windows are identified by title, \"W<n>\" or \"<n>#title\".";
 
     public static bool TryRunAsClient(string[] args, out int code)
@@ -246,11 +259,165 @@ static class Automation
         return true;
     }
 
-    static NamedPipeClientStream Connect(int timeout)
+    public static NamedPipeClientStream Connect(int timeout)
     {
         NamedPipeClientStream p = new NamedPipeClientStream(".", Program.PipeName, PipeDirection.InOut);
         try { p.Connect(timeout); return p; } catch (Exception) { p.Dispose(); return null; }
     }
+}
+
+// ---------------- MCP server over stdin / stdout (OpenSig.exe --mcp) ----------------
+// An AI assistant (an MCP client) starts OpenSig.exe --mcp and sends it JSON-RPC messages, one per line. initialize,
+// ping and tools/list are answered here from the tools file inside this exe (web/js/mcp-tools.json), so OpenSig does not
+// start until a tool is used. tools/call goes over the automation pipe to the running OpenSig, which is started when it
+// is not running, and its page answers it (js/mcp.js). Only MCP messages go to stdout; notes go to stderr.
+static class McpBridge
+{
+    static readonly object writeLock = new object(), startLock = new object();
+    static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    static Stream stdout;
+    static TextWriter stderr;
+    static Dictionary<string, object> defs;
+    static int running;                                   // tool calls not answered yet
+
+    public static int Run()
+    {
+        stdout = Console.OpenStandardOutput();
+        stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
+        try
+        {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/js/mcp-tools.json"))
+            using (StreamReader r = new StreamReader(s, Encoding.UTF8)) defs = js.Deserialize<Dictionary<string, object>>(r.ReadToEnd());
+        }
+        catch (Exception ex) { Note("the tools file is missing: " + ex.Message); return 1; }
+        Note("OpenSig " + BuildInfo.Version + " MCP server: reading messages on stdin");
+        StreamReader stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+        string line;
+        while ((line = stdin.ReadLine()) != null)
+        {
+            line = line.Trim();
+            if (line.Length == 0) continue;
+            object msg;
+            try { msg = js.DeserializeObject(line); }
+            catch (Exception ex) { Send(Error(null, -32700, "The message is not JSON: " + ex.Message)); continue; }
+            object[] batch = msg as object[];
+            if (batch != null)
+            {   // a batch (protocol 2025-03-26): the page answers it whole when it holds a tool call
+                if (batch.Any(IsToolCall)) { Forward(line, null); continue; }
+                List<object> answers = new List<object>();
+                foreach (object m in batch) { object a = Local(m as Dictionary<string, object>); if (a != null) answers.Add(a); }
+                if (answers.Count > 0) Send(answers);
+                continue;
+            }
+            Dictionary<string, object> d = msg as Dictionary<string, object>;
+            if (IsToolCall(d)) Forward(line, d["id"]);
+            else { object a = Local(d); if (a != null) Send(a); }
+        }
+        // stdin closed: the assistant is done; answer the calls still running, for at most a minute
+        for (int i = 0; i < 600 && Thread.VolatileRead(ref running) > 0; i++) Thread.Sleep(100);
+        return 0;
+    }
+
+    static bool IsToolCall(object m)
+    {
+        Dictionary<string, object> d = m as Dictionary<string, object>;
+        object method;
+        return d != null && d.ContainsKey("id") && d.TryGetValue("method", out method) && "tools/call".Equals(method);
+    }
+
+    // initialize, ping, tools/list; null for notifications and responses (nothing to answer)
+    static object Local(Dictionary<string, object> m)
+    {
+        object method, id;
+        if (m == null || !"2.0".Equals(m.ContainsKey("jsonrpc") ? m["jsonrpc"] : null)) return Error(m != null && m.ContainsKey("id") ? m["id"] : null, -32600, "Not a JSON-RPC 2.0 message");
+        if (!m.TryGetValue("method", out method) || !(method is string)) return null;
+        if (!m.TryGetValue("id", out id)) return null;
+        Dictionary<string, object> p = (m.ContainsKey("params") ? m["params"] : null) as Dictionary<string, object> ?? new Dictionary<string, object>();
+        switch ((string)method)
+        {
+            case "initialize":
+                {
+                    object[] versions = ((System.Collections.IEnumerable)defs["protocolVersions"]).Cast<object>().ToArray();
+                    object asked; p.TryGetValue("protocolVersion", out asked);
+                    object version = asked != null && versions.Contains(asked) ? asked : versions[0];
+                    object client; p.TryGetValue("clientInfo", out client);
+                    Dictionary<string, object> ci = client as Dictionary<string, object>;
+                    Note("initialize from " + (ci != null && ci.ContainsKey("name") ? ci["name"] : "a client") + ", protocol " + version);
+                    return Result(id, new Dictionary<string, object> {
+                        { "protocolVersion", version },
+                        { "capabilities", new Dictionary<string, object> { { "tools", new Dictionary<string, object> { { "listChanged", false } } } } },
+                        { "serverInfo", new Dictionary<string, object> { { "name", "opensig" }, { "title", "OpenSig" }, { "version", BuildInfo.Version } } },
+                        { "instructions", defs["instructions"] } });
+                }
+            case "ping": return Result(id, new Dictionary<string, object>());
+            case "tools/list": return Result(id, new Dictionary<string, object> { { "tools", defs["tools"] } });
+            default: return Error(id, -32601, "Method not found: " + method);
+        }
+    }
+
+    // a tool call (or a batch holding one) answered by the page, on a thread of its own: pings and further calls are read meanwhile
+    static void Forward(string raw, object id)
+    {
+        Interlocked.Increment(ref running);
+        new Thread(delegate()
+        {
+            try
+            {
+                NamedPipeClientStream pipe = Reach();
+                if (pipe == null) { Send(Error(id, -32603, "OpenSig did not start.")); return; }
+                using (pipe)
+                {
+                    StreamWriter w = new StreamWriter(pipe, new UTF8Encoding(false)); w.AutoFlush = true;
+                    StreamReader r = new StreamReader(pipe, Encoding.UTF8);
+                    w.WriteLine(js.Serialize(new Dictionary<string, object> { { "mcp", raw } }));
+                    string line = r.ReadLine();
+                    if (line == null) { Send(Error(id, -32603, "OpenSig closed the connection.")); return; }
+                    Dictionary<string, object> res = js.Deserialize<Dictionary<string, object>>(line);
+                    int status = res.ContainsKey("status") ? Convert.ToInt32(res["status"]) : 200;
+                    string text = res.ContainsKey("text") && res["text"] != null ? res["text"].ToString() : "";
+                    if (status == 200 && text.Length > 0) SendText(text);
+                    else
+                    {
+                        string message = "OpenSig answered " + status;
+                        try { Dictionary<string, object> e = js.Deserialize<Dictionary<string, object>>(text); if (e.ContainsKey("error")) message = e["error"].ToString(); } catch (Exception) { }
+                        Send(Error(id, -32603, message));
+                    }
+                }
+            }
+            catch (Exception ex) { Note("tool call: " + ex.Message); Send(Error(id, -32603, "OpenSig: " + ex.Message)); }
+            finally { Interlocked.Decrement(ref running); }
+        }) { IsBackground = true }.Start();
+    }
+
+    // the running OpenSig (of the same data folder), started when it is not running
+    static NamedPipeClientStream Reach()
+    {
+        NamedPipeClientStream pipe = Automation.Connect(400);
+        if (pipe != null) return pipe;
+        lock (startLock)
+        {
+            pipe = Automation.Connect(400);
+            if (pipe != null) return pipe;
+            Note("starting OpenSig");
+            Process.Start(Application.ExecutablePath);
+            Stopwatch sw = Stopwatch.StartNew();
+            while (pipe == null && sw.ElapsedMilliseconds < 60000) { Thread.Sleep(300); pipe = Automation.Connect(400); }
+            return pipe;
+        }
+    }
+
+    static Dictionary<string, object> Result(object id, object result) { return new Dictionary<string, object> { { "jsonrpc", "2.0" }, { "id", id }, { "result", result } }; }
+    static Dictionary<string, object> Error(object id, int code, string message)
+    {
+        return new Dictionary<string, object> { { "jsonrpc", "2.0" }, { "id", id }, { "error", new Dictionary<string, object> { { "code", code }, { "message", message } } } };
+    }
+    static void Send(object o) { SendText(js.Serialize(o)); }
+    static void SendText(string text)
+    {   // one message per line: JSON text from the serializer or the page has no line breaks of its own
+        byte[] b = new UTF8Encoding(false).GetBytes(text.Replace("\r", "").Replace("\n", "") + "\n");
+        lock (writeLock) { stdout.Write(b, 0, b.Length); stdout.Flush(); }
+    }
+    static void Note(string s) { try { lock (writeLock) stderr.WriteLine("opensig-mcp: " + s); } catch (Exception) { } }
 }
 
 // ---------------- Main window and bridge ----------------
@@ -768,6 +935,7 @@ class MainForm : Form
                     Reply(id, true, true, null);
                     break;
                 }
+            case "exePath": Reply(id, true, Application.ExecutablePath, null); break; // for the MCP server settings (System control ▸ MCP server…)
             case "apiServe": Reply(id, true, ApiServe(I(m, "port", 8790)), null); break;
             case "apiStop": ApiStop(); Reply(id, true, true, null); break;
             case "apiReply":
@@ -965,30 +1133,50 @@ class MainForm : Form
     }
 
     // ---------- automation server ----------
+    // One line in, one line out per connection: {"args": [...]} runs a command-line command (one at a time, as before),
+    // {"mcp": "<JSON-RPC message>"} is a tool call of OpenSig.exe --mcp for the page's MCP server. Each connection has its
+    // own thread, so a tool that takes long (a large file) does not hold up the next request.
+    readonly object automationLock = new object();
     void StartPipeServer()
     {
         new Thread(delegate()
         {
             while (!IsDisposed)
             {
+                NamedPipeServerStream pipe = null;
                 try
                 {
-                    using (NamedPipeServerStream pipe = new NamedPipeServerStream(Program.PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.None))
-                    {
-                        pipe.WaitForConnection();
-                        StreamReader r = new StreamReader(pipe, Encoding.UTF8);
-                        StreamWriter w = new StreamWriter(pipe, new UTF8Encoding(false)); w.AutoFlush = true;
-                        string line = r.ReadLine();
-                        Dictionary<string, object> req = json.Deserialize<Dictionary<string, object>>(line ?? "{}");
-                        Dictionary<string, object> res = RunAutomation(ToStrings(req.ContainsKey("args") ? req["args"] : null));
-                        w.WriteLine(json.Serialize(res));
-                        try { pipe.WaitForPipeDrain(); } catch (Exception) { }
-                    }
+                    pipe = new NamedPipeServerStream(Program.PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.None);
+                    pipe.WaitForConnection();
+                    NamedPipeServerStream p = pipe; pipe = null;
+                    new Thread(delegate() { PipeRequest(p); }) { IsBackground = true }.Start();
                 }
-                catch (Exception ex) { Log("pipe: " + ex); Thread.Sleep(200); }
+                catch (Exception ex) { if (pipe != null) pipe.Dispose(); Log("pipe: " + ex); Thread.Sleep(200); }
             }
         }) { IsBackground = true }.Start();
         if (Program.StartArgs.Length > 0) { string[] a = Program.StartArgs; Task.Run(delegate { RunAutomation(a); }); }
+    }
+    void PipeRequest(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            using (pipe)
+            {
+                StreamReader r = new StreamReader(pipe, Encoding.UTF8);
+                StreamWriter w = new StreamWriter(pipe, new UTF8Encoding(false)); w.AutoFlush = true;
+                string line = r.ReadLine();
+                Dictionary<string, object> req = json.Deserialize<Dictionary<string, object>>(line ?? "{}"), res;
+                if (req.ContainsKey("mcp"))
+                {
+                    res = PageRequest("POST", "/mcp", "application/json", S(req, "mcp"), null, 300000)
+                        ?? new Dictionary<string, object> { { "status", 504 }, { "text", json.Serialize(new Dictionary<string, object> { { "error", "OpenSig did not answer within 5 minutes." } }) } };
+                }
+                else lock (automationLock) res = RunAutomation(ToStrings(req.ContainsKey("args") ? req["args"] : null));
+                w.WriteLine(json.Serialize(res));
+                try { pipe.WaitForPipeDrain(); } catch (Exception) { }
+            }
+        }
+        catch (Exception ex) { Log("pipe: " + ex.Message); }
     }
 
     static string[] ToStrings(object a)
@@ -1058,7 +1246,7 @@ class MainForm : Form
         }
     }
     static readonly Dictionary<int, string> HttpReasons = new Dictionary<int, string> {
-        { 200, "OK" }, { 201, "Created" }, { 204, "No Content" }, { 400, "Bad Request" }, { 403, "Forbidden" }, { 404, "Not Found" },
+        { 200, "OK" }, { 201, "Created" }, { 202, "Accepted" }, { 204, "No Content" }, { 400, "Bad Request" }, { 403, "Forbidden" }, { 404, "Not Found" },
         { 405, "Method Not Allowed" }, { 409, "Conflict" }, { 411, "Length Required" }, { 413, "Payload Too Large" }, { 415, "Unsupported Media Type" },
         { 422, "Unprocessable Entity" }, { 431, "Request Header Fields Too Large" }, { 500, "Internal Server Error" }, { 503, "Service Unavailable" }, { 504, "Gateway Timeout" } };
     static void ApiSend(Stream s, int status, string type, byte[] body, bool headOnly)
@@ -1126,18 +1314,10 @@ class MainForm : Form
                 while (have < len) { int n = ns.Read(body, have, (int)Math.Min(len - have, 1 << 20)); if (n <= 0) { status = ApiError(ns, 400, "The body ended early."); return; } have += n; }
                 if (!pageReady) { status = ApiError(ns, 503, "OpenSig is still starting."); return; }
 
-                string token = Guid.NewGuid().ToString("N"), ct = hd.TryGetValue("Content-Type", out v) ? v : "";
-                TaskCompletionSource<Dictionary<string, object>> t = new TaskCompletionSource<Dictionary<string, object>>();
-                lock (apiWaits) apiWaits[token] = t;
-                Dictionary<string, object> ev = new Dictionary<string, object> { { "token", token }, { "method", method }, { "target", target }, { "contentType", ct } };
-                if (len > 0) { if (ct.StartsWith("application/json") || ct.StartsWith("text/")) ev["text"] = Encoding.UTF8.GetString(body); else ev["b64"] = Convert.ToBase64String(body); }
-                Event("api", ev);
-                if (!t.Task.Wait(300000))
-                {
-                    lock (apiWaits) apiWaits.Remove(token);
-                    status = ApiError(ns, 504, "OpenSig did not answer within 5 minutes."); return;
-                }
-                Dictionary<string, object> r = t.Task.Result;
+                string ct = hd.TryGetValue("Content-Type", out v) ? v : "";
+                bool isText = ct.StartsWith("application/json") || ct.StartsWith("text/");
+                Dictionary<string, object> r = PageRequest(method, target, ct, len > 0 && isText ? Encoding.UTF8.GetString(body) : null, isText ? null : body, 300000);
+                if (r == null) { status = ApiError(ns, 504, "OpenSig did not answer within 5 minutes."); return; }
                 status = I(r, "status", 200);
                 string type = S(r, "contentType"); if (type.Length == 0) type = "application/json; charset=utf-8";
                 byte[] res = r.ContainsKey("b64") && r["b64"] != null ? Convert.FromBase64String(S(r, "b64")) : Encoding.UTF8.GetBytes(S(r, "text"));
@@ -1147,6 +1327,21 @@ class MainForm : Form
         }
         catch (Exception ex) { Log("api: " + method + " " + target + ": " + ex.Message); }
         finally { if (status >= 400) Log("api: " + method + " " + target + " -> " + status); }
+    }
+
+    // A request for the page's api.js: from the HTTP API, and the MCP messages of OpenSig.exe --mcp (over the pipe).
+    // The page's answer (status, contentType, text or b64), or null when it does not come within ms.
+    Dictionary<string, object> PageRequest(string method, string target, string contentType, string text, byte[] body, int ms)
+    {
+        string token = Guid.NewGuid().ToString("N");
+        TaskCompletionSource<Dictionary<string, object>> t = new TaskCompletionSource<Dictionary<string, object>>();
+        lock (apiWaits) apiWaits[token] = t;
+        Dictionary<string, object> ev = new Dictionary<string, object> { { "token", token }, { "method", method }, { "target", target }, { "contentType", contentType } };
+        if (text != null) ev["text"] = text; else if (body != null && body.Length > 0) ev["b64"] = Convert.ToBase64String(body);
+        Event("api", ev);
+        if (t.Task.Wait(ms)) return t.Task.Result;
+        lock (apiWaits) apiWaits.Remove(token);
+        return null;
     }
 
     void CloseAllIo()

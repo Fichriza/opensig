@@ -139,7 +139,7 @@
   });
   on('GET', '/api/windows/{w}/image', async (req, ref) => {
     const w = win(ref), c = w.canvas || fail(422, w.label + ' has no picture');
-    APP.requestRender(w); await sleep(60);
+    APP.renderNow(w); // as it is now: a zoom just changed is drawn before the picture is taken
     const blob = await new Promise(r => c.toBlob(r, 'image/png'));
     return { type: 'image/png', buffer: await blob.arrayBuffer() };
   });
@@ -222,15 +222,27 @@
 
   /* ---------- dispatch ---------- */
   const replacer = (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v;
+  function route(req) {
+    const path = req.path === '/' ? '/api' : req.path;
+    const hits = ROUTES.map(r => ({ r, x: r.re.exec(path) })).filter(h => h.x);
+    if (!hits.length) fail(404, 'No such endpoint: ' + path + ' (GET /api lists them)');
+    const hit = hits.find(h => h.r.method === req.method) || fail(405, `${path} takes ${hits.map(h => h.r.method).join(', ')}`);
+    return hit.r.fn(req, ...hit.x.slice(1));
+  }
+  // an endpoint called from inside the page (the MCP tools): its answer, or an HttpError for an error answer
+  async function call(method, target, body) {
+    const url = new URL(target, 'http://127.0.0.1');
+    let r = await route({ method, path: url.pathname, query: url.searchParams, contentType: 'application/json', text: body === undefined ? null : JSON.stringify(body) });
+    if (r && r.status && 'body' in r) { if (r.status >= 400) fail(r.status, (r.body && r.body.error) || 'Failed'); r = r.body; }
+    return r;
+  }
   async function handle(m) {
     let status = 200, type = 'application/json; charset=utf-8', text = null, buffer = null;
     try {
       const url = new URL(m.target || '/', 'http://127.0.0.1'), path = url.pathname.replace(/\/+$/, '') || '/api', method = m.method === 'HEAD' ? 'GET' : m.method;
       const req = { method, path, query: url.searchParams, contentType: m.contentType || '', text: m.text, b64: m.b64 };
-      const hits = ROUTES.map(r => ({ r, x: r.re.exec(path === '/' ? '/api' : path) })).filter(h => h.x);
-      if (!hits.length) fail(404, 'No such endpoint: ' + path + ' (GET /api lists them)');
-      const hit = hits.find(h => h.r.method === method) || fail(405, `${path} takes ${hits.map(h => h.r.method).join(', ')}`);
-      let r = await hit.r.fn(req, ...hit.x.slice(1));
+      // /mcp: the MCP server (js/mcp.js), over HTTP here and over stdin / stdout through OpenSig.exe --mcp
+      let r = path === '/mcp' ? await (root.MCP ? root.MCP.http(req) : fail(404, 'The MCP server is not loaded')) : await route(req);
       if (r && r.status && 'body' in r) { status = r.status; r = r.body; }
       if (r && (r.text != null || r.buffer) && r.type) { type = r.type; text = r.text; buffer = r.buffer; }
       else text = JSON.stringify(r ?? null, replacer, url.searchParams.has('pretty') ? 1 : 0);
@@ -284,5 +296,5 @@
   if (HOST.available && S.settings.httpApi && S.settings.httpApi.on)
     start().catch(e => toast('HTTP API: ' + e.message, 'err'));
 
-  root.API = { start, stop, port: () => port, handle, dialog: apiDialog };
+  root.API = { start, stop, port: () => port, handle, dialog: apiDialog, call, win, summary, settle, HttpError };
 })(window);

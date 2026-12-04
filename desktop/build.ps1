@@ -81,7 +81,8 @@ static class BuildInfo { public const string Version = "$version"; }
 #    (splash-photo.jpg: 880 x 380, twice the splash screen's size) as resources
 $res = @("/resource:$core,lib.Microsoft.Web.WebView2.Core.dll", "/resource:$winforms,lib.Microsoft.Web.WebView2.WinForms.dll", "/resource:$loader,native.WebView2Loader.dll",
   "/resource:$(Join-Path $cache 'opensig-256.png'),splash.png", "/resource:$(Join-Path $here 'splash-photo.jpg'),splash-photo.jpg")
-Get-ChildItem $web -Recurse -File | Where-Object { $_.FullName -notmatch '\\test\\' -and $_.Extension -in '.html', '.css', '.js', '.txt' } | ForEach-Object {
+#    (.json: js\mcp-tools.json, which the page and OpenSig.exe --mcp both read)
+Get-ChildItem $web -Recurse -File | Where-Object { $_.FullName -notmatch '\\test\\' -and $_.Extension -in '.html', '.css', '.js', '.txt', '.json' } | ForEach-Object {
   $rel = $_.FullName.Substring($web.Path.Length + 1).Replace('\', '/')
   $res += "/resource:$($_.FullName),web/$rel"
 }

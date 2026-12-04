@@ -135,7 +135,8 @@
 
   // a workspace file opens in a tab of its own
   function openWorkspace(ws, fileName) { if (ws && Array.isArray(ws.windows)) APP.tabs.forFile(baseName(fileName)); APP.loadWorkspace(ws); }
-  async function openFile(file, mode) {
+  // opts.csv: CSV / text import settings given by a program (the MCP server's open_file), so no dialog is shown
+  async function openFile(file, mode, opts) {
     if (root.UI_OPENERS && await root.UI_OPENERS(file, mode)) return;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (mode && mode.startsWith('raw:')) return importRaw(file, mode.slice(4));
@@ -158,7 +159,7 @@
       if (r) return importRaw(file, r.type);
       return;
     }
-    return importCsvFile(file);
+    return importCsvFile(file, opts && opts.csv);
   }
 
   async function importRaw(file, type) {
@@ -198,6 +199,12 @@
   }
   const csvOptions = r => ({ separator: r.separator, decimal: r.decimal, headerRow: r.headerRow || 0, timeColumn: r.timeColumn,
     ignore: r.ignore.split(',').map(s => parseInt(s, 10)).filter(n => n > 0) });
+  // the dialog's answer from settings given by a program: what is left out is detected or takes the dialog's default
+  function csvSettings(text, c) {
+    const lines = text.split(/\r?\n/).filter(l => l.trim()).slice(0, 30), sep = c.separator && c.separator !== 'auto' ? c.separator : IO.detectSeparator(lines);
+    return { separator: c.separator || 'auto', decimal: c.decimalComma ? ',' : '.', headerRow: c.headerRow || 0, ignore: (c.ignoreColumns || []).join(','),
+      timeColumn: c.timeColumn != null ? !!c.timeColumn : timeColumnIn(lines, sep), fs: c.sampleRate || 1 };
+  }
   async function importCsvText(text, name) {
     const r = await csvDialog(text, 'ASCII / CSV import');
     if (!r) return;
@@ -213,11 +220,11 @@
   const PART = 8 << 20;
   const partOf = (file, a, b) => file.slice ? file.slice(a, b).arrayBuffer() : file.arrayBuffer().then(buf => buf.slice(a, b));
   const mbOf = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
-  async function importCsvFile(file) {
+  async function importCsvFile(file, settings) {
     const name = file.name, size = file.size || 0;
     let head = new TextDecoder().decode(await partOf(file, 0, Math.min(size, 1 << 16)));
     if (size > 1 << 16 && head.lastIndexOf('\n') > 0) head = head.slice(0, head.lastIndexOf('\n')); // whole lines only
-    const r = await csvDialog(head, 'ASCII / CSV import');
+    const r = settings ? csvSettings(head, settings) : await csvDialog(head, 'ASCII / CSV import');
     if (!r) return;
     const reader = IO.csvReader(Object.assign(csvOptions(r), { size })), dec = new TextDecoder();
     let stop = false, done = false, show = () => {}, ctl = null;
