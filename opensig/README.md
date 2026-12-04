@@ -294,6 +294,18 @@ server has the user's reference.
     shared-DOF agreement (MAC), and an Excel *Setups* sheet. Time animation plays one setup. Example: Help ▸ Examples
     ▸ Bridge deck: roving test in 2 setups (6 sensors, references at 10 m); on it the combined shapes match the true
     ones with MAC ≥ 0.995 (`test/dsp.test.js`).
+  - SSI-COV tab (`js/ssi.js`): covariance-driven stochastic subspace identification (Peeters & De Roeck 1999) in the
+    FDD tab's frequency range. The channels are low-passed (Blackman windowed sinc, 64·q + 1 taps) and decimated by q
+    so the range's top is at most 80 % of the new Nyquist; correlations with the reference channels (all, or the
+    reference DOFs) by FFT; block Toeplitz matrix of i block rows (automatic: 3 periods of the lowest FDD peak shown);
+    its top singular vectors by seeded subspace iteration plus a one-sided Jacobi SVD; for orders 2 … n (n ≤ 120)
+    A = S^-½ (U↑ᵀU↑)⁻¹ U↑ᵀU↓ S^½ and C, eigenvalues by elmhes + hqr, eigenvectors by inverse iteration; poles
+    λ = fs·ln μ. Stable poles: Δf ≤ 1 %, Δζ ≤ 5 %, MAC ≥ 0.98 against the next lower order; modes: groups of stable
+    poles (1 %, MAC ≥ 0.9) at ≥ 30 % of the orders, medians of f and ζ. The stabilization diagram (with the FDD curve
+    behind) adds a mode on a click; rows animate the mode's own shape (*Identified mode shape*); *Use as modes* puts
+    them in the Modes tab (Method column, Excel Info sheet with the settings). One setup at a time. On the bridge deck
+    (`test/ssi.test.js`) it finds the four modes within 0.5 % and MAC > 0.99; over six 600 s records the mean damping
+    is within 6 % of the true one, with less scatter than Enhanced FDD.
   - ▶ Run: checks the finished model (nodes, channels on nodes, open windows, one sample rate), finds its modes (FDD
     peaks) and animates the first in a full-size view with one button per mode; ✎ Edit model returns to the editor.
   - Layout: a new window nearly fills the work area; the editor is 420 px wide by default and resizable by dragging

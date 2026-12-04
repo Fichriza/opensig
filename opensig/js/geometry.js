@@ -14,14 +14,17 @@
    MIDAS Civil models (.mct, .mcb: nodes, elements, structure groups).
    Model modes (Modes tab ▸ Model modes…): the frequencies and mode shapes of a model (MIDAS Civil result tables), paired
    with the measured modes by MAC at the measured DOFs, with the frequency difference; "Model mode shape" animates one.
-   Math and file formats: geomath.js, femodes.js. */
+   SSI-COV tab: covariance-driven stochastic subspace identification in the FDD tab's frequency range, its
+   stabilization diagram, the modes picked from it (automatically, or by clicking a column of stable poles), "Use as
+   modes" for the Modes tab; "Identified mode shape" animates such a mode's own shape.
+   Math and file formats: geomath.js, femodes.js, ssi.js. */
 (function (root) {
   'use strict';
-  const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH, FE = root.FEMODES;
+  const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH, FE = root.FEMODES, SSI = root.SSI;
   const S = APP.S, { h, toast, dialog, download } = UI;
   const views = new WeakMap();
-  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['defl', 'Deflection (from acceleration)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)'], ['fe', 'Model mode shape']];
-  const phased = m => m === 'ods' || m === 'fdd' || m === 'fe'; // animated by phase, not in time
+  const MODES = [['off', 'No animation'], ['time', 'Time (slow motion)'], ['defl', 'Deflection (from acceleration)'], ['ods', 'ODS at a frequency'], ['fdd', 'Mode shape (FDD)'], ['fe', 'Model mode shape'], ['shape', 'Identified mode shape']];
+  const phased = m => m === 'ods' || m === 'fdd' || m === 'fe' || m === 'shape'; // animated by phase, not in time
   const inTime = m => m === 'time' || m === 'defl'; // played sample by sample
   const RATES = [[0.001, '1/1000 real time'], [0.01, '1/100 real time'], [0.1, '1/10 real time'], [1, 'real time']];
   const TOOLS = [['select', 'Select / rotate'], ['add', 'Add points'], ['move', 'Move points'], ['lines', 'Draw lines'], ['surfaces', 'Draw surfaces']];
@@ -36,7 +39,10 @@
     show: { labels: true, undeformed: true, surfaces: true, arrows: true, interp: true, legend: true }, // interp: unmeasured nodes move
     edit: { snap: 0, side: 420 },
     fdd: { nseg: 8 }, view: { yaw: -35, pitch: 25, zoom: 1, panX: 0, panY: 0 },
-    efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null,
+    efdd: { nseg: 8, macMin: 0.8, hi: 0.9, lo: 0.2, window: true }, modes: [], modesInfo: null, ssiInfo: null,
+    // SSI-COV: highest order, block rows (0: automatic), references ('all' or 'ref': the reference DOFs), the stability
+    // limits (frequency and damping in %, shape MAC), stable orders a mode needs (0: 30 % of them), the setup (0: first)
+    ssi: { maxOrder: 40, blockRows: 0, refs: 'all', df: 1, dz: 5, mac: 0.98, minOrders: 0, setup: 0 },
     defl: { unit: 'auto', method: 'freq', fLow: 0.5, fHigh: 0, rest0: 2, rest1: 2 } // deflection: the channels' unit and the integration (UI.integrationFields)
   });
   const P = w => w.op.params;
@@ -64,7 +70,7 @@
       if (v.seek != null) { v.idx = v.seek; v.seek = null; } // Largest deflection, in another setup
       v.idx = Math.min(v.idx || 0, Math.max(0, v.len - 1));
       queueMicrotask(() => { // the channel-dependent tabs follow the data, but never while a cell is being edited
-        if ((v.tab === 'fdd' || v.tab === 'dofs' || v.tab === 'modes' || v.tab === 'defl') && !v.pane.contains(document.activeElement)) refreshSide(w, v);
+        if ((v.tab === 'fdd' || v.tab === 'ssi' || v.tab === 'dofs' || v.tab === 'modes' || v.tab === 'defl') && !v.pane.contains(document.activeElement)) refreshSide(w, v);
         if (v.running && !v.issue) { spectra(w, v); v.modes = v.sv ? GM.peaks(v.sv[0], 10, 3).map(b => b * v.df) : []; buildBar(w, v); }
         if (v.autoModes && v.chan.some(Boolean)) { // the model example opens on the Modes tab, the modes identified
           v.autoModes = false;
@@ -101,8 +107,9 @@
     } catch (e) { v.issue = e.message; v.S = null; v.G = null; }
     return v.S;
   }
-  function shapeFor(w, v) { // the complex shape per DOF index for the ODS / FDD animation
+  function shapeFor(w, v) { // the complex shape per DOF index for the ODS / FDD animation, or an identified mode's own
     const p = P(w), a = p.anim;
+    if (a.mode === 'shape') return v.shapeAnim || null;
     if (a.mode !== 'ods' && a.mode !== 'fdd') return null;
     if (!spectra(w, v)) return null;
     const grid = Math.max(1, Math.min(v.sv[0].length - 1, Math.round(a.freq / v.df)));
@@ -158,7 +165,7 @@
     }
     const disp = new Map(), meas = new Map(), byId = new Map(p.nodes.map(n => [n.id, n])), cyl = cylOf(p), seen = new Set();
     p.dofs.forEach((d, k) => {
-      const n = byId.get(d.node); if (!n || !v.chan[k]) return;
+      const n = byId.get(d.node); if (!n || !v.chan[k] || !Number.isFinite(val[k])) return; // NaN: a DOF an identified shape does not cover
       if (inTime(a.mode) && setupOf(d) !== v.timeSetup) return;
       if (seen.has(d.node + '|' + d.dir)) return; // measured in several setups: once
       seen.add(d.node + '|' + d.dir);
@@ -456,6 +463,7 @@
     else if (a.mode === 'time') t = v.len ? `t = ${fmt((Math.floor(v.idx) % v.len) / (v.fs || 1))} s` : 'Assign channels in the DOFs tab';
     else if (a.mode === 'defl') t = deflInfo(w, v);
     else if (a.mode === 'fe') { const md = p.fe && p.fe.modes[a.fe]; t = md ? `Model mode ${md.n}${md.f ? ` at ${fmt(md.f)} Hz` : ''}${p.fe.name ? ` (${p.fe.name})` : ''}${a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : ''}` : 'No model modes: Modes tab ▸ Model modes…'; }
+    else if (a.mode === 'shape') t = v.shapeAnim ? v.shapeAnim.label + (a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : '') : 'Pick a mode in the SSI-COV or Modes tab';
     else if (a.mode === 'ods' || a.mode === 'fdd') t = !p.dofs.length ? 'Assign channels in the DOFs tab' : sh ? `${modeNo(v, sh.f)}${a.mode === 'ods' ? 'ODS' : 'Mode shape'} at ${fmt(sh.f)} Hz${a.style === 'static' ? ' · 0° (solid) and 180° (orange)' : a.playing ? '' : ` · phase ${Math.round((v.theta || 0) * 180 / Math.PI) % 360}°`}${a.style === 'sweep' ? ' · sweeping' : ''}` : 'Pick a frequency (FDD tab or the box above)';
     if (v.recording) t = '● Recording… ' + t;
     v.infoEl.textContent = t;
@@ -519,7 +527,7 @@
   function viewOf(w) {
     let v = views.get(w); if (v) return v;
     if (!w.op.params || !w.op.params.nodes) w.op.params = Object.assign(defaults(), w.op.params || {});
-    const p = P(w); for (const k of ['anim', 'show', 'fdd', 'view', 'edit', 'efdd', 'defl']) p[k] = Object.assign(defaults()[k], p[k] || {});
+    const p = P(w); for (const k of ['anim', 'show', 'fdd', 'view', 'edit', 'efdd', 'defl', 'ssi']) p[k] = Object.assign(defaults()[k], p[k] || {});
     if (!Array.isArray(p.modes)) p.modes = [];
     if (!Array.isArray(p.statics)) p.statics = [];
     v = { w, tab: 'nodes', sel: null, lineFrom: null, surfPick: [], tool: 'select', theta: 0, idx: 0, modeSel: 0 };
@@ -557,7 +565,7 @@
     v.bar.replaceChildren(); v.freqIn = null;
     if (v.running) v.bar.append(barBtn('✎ Edit model', 'Back to the editor: change the geometry and the channels', () => editModel(w, v)));
     else { const run = barBtn('▶ Run', 'Run the finished model: check it, find its modes and animate it in a large view', () => runModel(w, v)); run.classList.add('geo-run'); v.bar.append(run); }
-    const mode = sel(MODES.filter(m => m[0] !== 'fe' || (p.fe && p.fe.modes.length) || a.mode === 'fe'), a.mode, 'geo-sel', 'What to animate');
+    const mode = sel(MODES.filter(m => (m[0] !== 'fe' || (p.fe && p.fe.modes.length) || a.mode === 'fe') && (m[0] !== 'shape' || a.mode === 'shape')), a.mode, 'geo-sel', 'What to animate');
     mode.onchange = () => { a.mode = mode.value; v.shapeKey = null; buildBar(w, v); refreshSide(w, v); if (a.mode !== 'off') loop(w, v); draw(w, v); };
     v.bar.append(mode);
     if (a.mode !== 'off') {
@@ -599,6 +607,13 @@
       const sp = h('input', { type: 'range', min: 0.25, max: 4, step: 0.25, value: a.speed, title: 'Animation speed', class: 'geo-range' });
       sp.oninput = () => { a.speed = +sp.value; };
       v.bar.append(ms, st, h('span', { class: 'geo-lab' }, 'Speed'), sp);
+    }
+    if (a.mode === 'shape') { // an identified mode's own shape (SSI-COV): dwell or the two extremes, speed
+      const st = sel([['dwell', 'Dwell'], ['static', '0° / 180°']], a.style === 'static' ? 'static' : 'dwell', 'geo-sel', 'Dwell: animate the shape · 0°/180°: the two extremes, still');
+      st.onchange = () => { a.style = st.value; a.playing = a.style !== 'static'; buildBar(w, v); loop(w, v); draw(w, v); };
+      const sp = h('input', { type: 'range', min: 0.25, max: 4, step: 0.25, value: a.speed, title: 'Animation speed', class: 'geo-range' });
+      sp.oninput = () => { a.speed = +sp.value; };
+      v.bar.append(st, h('span', { class: 'geo-lab' }, 'Speed'), sp);
     }
     if (inTime(a.mode)) {
       const rt = sel(RATES, a.rate, 'geo-sel', 'Playback speed'); rt.onchange = () => { a.rate = +rt.value; }; v.bar.append(rt);
@@ -743,7 +758,7 @@
   }
 
   /* ---------- editor tabs ---------- */
-  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['static', 'Static'], ['fdd', 'FDD'], ['modes', 'Modes'], ['defl', 'Deflection']];
+  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['static', 'Static'], ['fdd', 'FDD'], ['ssi', 'SSI-COV'], ['modes', 'Modes'], ['defl', 'Deflection']];
   function buildTabs(w, v) {
     const tabs = v.root.querySelector('.geo-tabs');
     tabs.replaceChildren(...TABS.map(([k, l]) => { const b = h('button', { class: 'geo-tab' + (v.tab === k ? ' on' : '') }, l); b.onclick = () => { v.tab = k; buildTabs(w, v); refreshSide(w, v); }; return b; }));
@@ -824,6 +839,7 @@
     } else if (v.tab === 'dofs') dofPane(w, v);
     else if (v.tab === 'static') staticPane(w, v);
     else if (v.tab === 'fdd') fddPane(w, v);
+    else if (v.tab === 'ssi') ssiPane(w, v);
     else if (v.tab === 'modes') modesPane(w, v);
     else if (v.tab === 'defl') deflPane(w, v);
   }
@@ -1063,6 +1079,7 @@
       plotSV(w, v, cv);
     };
     requestAnimationFrame(() => v.fddUpdate());
+    new ResizeObserver(() => plotSV(w, v, cv)).observe(cv); // a larger window: drawn again at its size
     wireSV(w, v, cv);
   }
   // the FDD plot: drag over a range to zoom in, wheel to zoom, Shift+drag to move the range, double-click for all of it
@@ -1171,6 +1188,216 @@
     }
   }
 
+  /* ---------- SSI-COV: stabilization diagram and the modes picked from it ---------- */
+  // the pole classes of the diagram, drawn in this order (the stable ones on top), with their colour and meaning
+  const STAB = [['u', '#999', 'new or not stable'], ['f', '#b59a00', 'stable frequency'], ['fd', '#2a2', 'stable frequency and damping'], ['fv', '#06c', 'stable frequency and shape'], ['s', '#c00', 'stable frequency, damping and shape']];
+  const STAB_MARK = { s: '●', fv: '○', fd: '○', f: '+', u: '·' };
+  function ssiGroup(w, v) { // the setup SSI-COV works on: one at a time, as setups were not recorded together
+    const gs = channelGroups(w, v), want = P(w).ssi.setup;
+    return gs.find(g => g.setup === want) || gs[0] || null;
+  }
+  function ssiRefs(p, g) { // the reference channels: all, or the reference DOFs of the setup (all when it has none)
+    if (p.ssi.refs === 'ref') { const r = g.ks.map((k, j) => p.dofs[k].ref ? j : -1).filter(j => j >= 0); if (r.length) return r; }
+    return g.ks.map((_, j) => j);
+  }
+  async function ssiRun(w, v) {
+    const p = P(w), o = p.ssi;
+    if (v.ssiBusy) return;
+    if (v.issue) throw new Error(v.issue);
+    if (!v.chan || !v.chan.some(Boolean)) throw new Error('The channels are still being read: try again in a moment');
+    const g = ssiGroup(w, v); if (!g) throw new Error('Assign the measured channels in the DOFs tab first');
+    spectra(w, v);
+    const [f0, f1] = v.sv ? svRange(v) : [0, v.fs / 2];
+    const pk = v.sv ? fddPeakBins(v) : [], fLow = pk.length ? pk[0] * v.df : f0; // the lags span 3 periods of the lowest peak shown
+    v.ssiBusy = true; if (v.tab === 'ssi') refreshSide(w, v);
+    await new Promise(r => setTimeout(r, 30)); // "Running" is shown first
+    try {
+      const t0 = performance.now();
+      const res = SSI.ssiCov(g.ys, v.fs, { refs: ssiRefs(p, g), fMin: f0, fMax: f1, fLow: fLow > 0 ? fLow : undefined, blockRows: o.blockRows || 0, maxOrder: o.maxOrder, df: o.df / 100, dz: o.dz / 100, mac: o.mac });
+      Object.assign(res, { ms: performance.now() - t0, setup: g.setup, ks: g.ks, setups: v.setups.length });
+      v.ssiRes = res; v.ssiOf = v.chan;
+      v.ssiGroups = SSI.ssiModes(res, { minOrders: o.minOrders || 0 });
+      v.ssiSel = v.ssiGroups.modes.slice();
+    } finally { v.ssiBusy = false; }
+    v.tab = 'ssi'; buildTabs(w, v); refreshSide(w, v);
+    const ms = v.ssiSel;
+    toast(ms.length ? `SSI-COV: ${ms.length} mode${ms.length === 1 ? '' : 's'}: ` + ms.map(m => `${m.f.toFixed(2)} Hz (${(m.zeta * 100).toFixed(2)} %)`).join(', ') : 'SSI-COV: no mode is stable at enough model orders; see the diagram', ms.length ? undefined : 'err');
+  }
+  // the shape of an identified mode animated as it is (per DOF index; NaN: a DOF the mode does not cover)
+  function animShape(w, v, re, im, f, label, src) {
+    const a = P(w).anim; v.shapeAnim = { re, im, f, label, src };
+    a.mode = 'shape'; if (a.style === 'sweep') a.style = 'dwell'; a.playing = a.style !== 'static';
+    buildBar(w, v); loop(w, v); draw(w, v); refreshSide(w, v);
+  }
+  function ssiAnimate(w, v, m) {
+    const p = P(w), res = v.ssiRes, re = p.dofs.map(() => NaN), im = p.dofs.map(() => NaN);
+    res.ks.forEach((k, j) => { re[k] = m.shape.re[j]; im[k] = m.shape.im[j]; });
+    animShape(w, v, re, im, m.f, `SSI-COV mode at ${fmt(+m.f.toFixed(4))} Hz · damping ${(m.zeta * 100).toFixed(2)} %`, m);
+  }
+  // the MAC of an SSI-COV shape with the FDD shape (first singular vector) at its frequency, in the same setup
+  function macFdd(v, m) {
+    const res = v.ssiRes, g = (v.G || []).find(x => x.setup === res.setup);
+    if (!g || g.ks.length !== res.ks.length) return null;
+    const b = Math.max(1, Math.min(g.S.bins - 2, Math.round(m.f / g.df)));
+    let best = b; for (let k = Math.max(1, b - 1); k <= Math.min(g.S.bins - 2, b + 1); k++) if (g.sv[0][k] > g.sv[0][best]) best = k;
+    return GM.mac(m.shape, GM.modeShape(g.S, best));
+  }
+  function ssiPane(w, v) {
+    const p = P(w), pane = v.pane, res = v.ssiRes, a = p.anim, hint = t => pane.append(h('p', { class: 'geo-hint' }, t));
+    const run = btn(v.ssiBusy ? 'Running…' : 'Run SSI-COV', () => ssiRun(w, v), 'Identify the modes in the frequency range shown in the FDD tab by covariance-driven stochastic subspace identification');
+    const use = btn('Use as modes', () => ssiUse(w, v), 'Put these modes in the Modes tab, in place of the modes there');
+    run.disabled = !!v.ssiBusy; use.disabled = !(res && v.ssiSel && v.ssiSel.length) || !!v.ssiBusy;
+    pane.append(h('div', { class: 'geo-tools' }, run, btn('Settings…', () => ssiDialog(w, v), 'Model orders, block rows, reference channels and the stability limits'), use));
+    if (!p.dofs.length) { hint('Assign the measured channels in the DOFs tab first.'); return; }
+    if (v.ssiBusy) { hint('Running SSI-COV…'); return; }
+    if (!res) {
+      hint('SSI-COV finds the modes from the correlations between the channels, in the time domain: for every model order it gives poles (frequency, damping and shape), and the poles that stay the same from one order to the next are the modes. On the bridge example its damping varies about half as much from record to record as that of Enhanced FDD (Modes tab).');
+      hint('It looks at the frequency range shown in the FDD tab: zoom the FDD plot to the frequencies of interest first. The signals are then resampled to that range. Press Run SSI-COV.');
+      return;
+    }
+    const last = res.orders[res.orders.length - 1];
+    hint(`${res.l} channel${res.l === 1 ? '' : 's'}${res.setups > 1 ? ` of setup ${res.setup}` : ''}, ${res.r === res.l ? 'all' : res.r} as reference${res.r === 1 ? '' : 's'} · ${fmt(+res.fMin.toFixed(3))} to ${fmt(+res.fMax.toFixed(3))} Hz` +
+      `${res.q > 1 ? ` · resampled to ${fmt(res.fs)} Hz` : ''} · ${res.i} block rows · orders ${res.orders[0]} to ${last} · ${Math.max(1, Math.round(res.ms))} ms` +
+      (v.ssiOf !== v.chan ? ' · the channels have changed since: press Run SSI-COV to update' : ''));
+    const cv = h('canvas', { class: 'geo-svd geo-stab', role: 'img', 'aria-label': 'Stabilization diagram: model order against frequency' }); pane.append(cv);
+    pane.append(h('div', { class: 'geo-legend' }, ...STAB.slice().reverse().map(([k, col, label]) => h('span', {}, h('b', { style: 'color:' + col }, STAB_MARK[k]), ' ' + label)),
+      h('span', {}, h('b', { class: 'geo-legend-fdd' }, '─'), ' first singular value (FDD)')));
+    hint(`Click a column of stable poles to add that mode; click a row to animate its shape. A mode needs stable poles at ${v.ssiGroups.minOrders} orders or more to be picked by itself.`);
+    const ms = v.ssiSel;
+    if (!ms.length) hint('No mode picked: no column of stable poles is tall enough. Click one in the diagram, or change the settings (a higher order, wider stability limits).');
+    else {
+      const rows = ms.map((m, k) => {
+        const del = h('button', { class: 'geo-x', title: 'Leave this mode out' }, '×'); del.onclick = e => { e.stopPropagation(); ms.splice(k, 1); if (v.shapeAnim && v.shapeAnim.src === m) { a.mode = 'off'; buildBar(w, v); draw(w, v); } refreshSide(w, v); };
+        const mf = macFdd(v, m);
+        return [String(k + 1), h('span', { title: `spread over the orders: ±${fmt(+m.fSpread.toPrecision(2))} Hz` }, m.f.toFixed(3)),
+          h('span', { title: `spread over the orders: ±${(m.zetaSpread * 100).toFixed(2)} %` }, (m.zeta * 100).toFixed(2)),
+          h('span', { title: `stable at ${m.orders} model orders, from order ${m.from}` }, String(m.orders)),
+          h('span', { title: 'MAC between this shape and the FDD shape at its frequency (1 = the same)' }, mf == null ? '–' : mf.toFixed(3)), del];
+      });
+      const t = table(['Mode', 'f (Hz)', 'Damping (%)', 'Orders', 'MAC FDD', ''], rows, ['44px', null, null, '52px', '62px', '24px']);
+      t.classList.add('geo-modes');
+      [...t.querySelectorAll('tr')].slice(1).forEach((tr, k) => {
+        if (a.mode === 'shape' && v.shapeAnim && v.shapeAnim.src === ms[k]) tr.classList.add('playing');
+        tr.title = 'Click to animate this mode\'s shape';
+        tr.addEventListener('click', () => ssiAnimate(w, v, ms[k]));
+      });
+      pane.append(t);
+    }
+    v.stabCanvas = cv;
+    requestAnimationFrame(() => plotStab(w, v, cv));
+    new ResizeObserver(() => plotStab(w, v, cv)).observe(cv); // a larger window: drawn again at its size
+    wireStab(w, v, cv);
+  }
+  function plotStab(w, v, cv, o = {}) {
+    const res = v.ssiRes; if (!res || !cv.isConnected) return;
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 260;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), ink = cs.getPropertyValue('--geo-ink').trim() || '#222', muted = cs.getPropertyValue('--geo-muted').trim() || '#888';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const L = 30, R = 8, T = 10, B = 18, f0 = res.fMin, f1 = res.fMax, nTop = res.orders[res.orders.length - 1] + 2;
+    const X = f => L + (f - f0) / ((f1 - f0) || 1) * (W - L - R), Y = n => H - B - n / nTop * (H - T - B);
+    v.stabMap = { X, Y };
+    ctx.font = '9px sans-serif'; ctx.lineWidth = 0.5;
+    const ns = niceStep(nTop), fstep = niceStep(f1 - f0);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let n = ns; n < nTop; n += ns) { ctx.strokeStyle = muted; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(L, Y(n)); ctx.lineTo(W - R, Y(n)); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = muted; ctx.fillText(String(n), L - 3, Y(n)); }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('order', 2, 0);
+    ctx.textAlign = 'center';
+    for (let f = Math.ceil(f0 / fstep) * fstep; f <= f1 + fstep * 1e-6; f += fstep) { ctx.strokeStyle = muted; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(X(f), T); ctx.lineTo(X(f), H - B); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = muted; ctx.fillText(fmt(+f.toFixed(6)), X(f), H - B + 3); }
+    ctx.strokeStyle = muted; ctx.strokeRect(L, T, W - L - R, H - T - B);
+    ctx.save(); ctx.beginPath(); ctx.rect(L, T, W - L - R, H - T - B); ctx.clip();
+    if (v.sv) { // the FDD curve behind the poles, scaled to the height
+      if (v.svDbOf !== v.sv) { v.svDb = v.sv.map(s => Float64Array.from(s, x => 10 * Math.log10(Math.max(x, 1e-30)))); v.svDbOf = v.sv; }
+      const db = v.svDb[0], i0 = Math.max(1, Math.floor(f0 / v.df)), i1 = Math.min(db.length - 1, Math.ceil(f1 / v.df));
+      let hi = -Infinity, lo = Infinity; for (let i = i0; i <= i1; i++) { hi = Math.max(hi, db[i]); lo = Math.min(lo, db[i]); }
+      lo = Math.max(lo, hi - 60);
+      if (hi > lo) {
+        ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.globalAlpha = 0.55; ctx.beginPath();
+        for (let i = i0; i <= i1; i++) { const x = X(i * v.df), y = H - B - (Math.max(lo, db[i]) - lo) / (hi - lo) * (H - T - B) * 0.95; i === i0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+    (v.ssiSel || []).forEach((m, k) => { // the modes chosen: a dashed line and their number
+      const x = X(m.f); ctx.strokeStyle = ink; ctx.setLineDash([3, 3]); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, H - B); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = ink; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(String(k + 1), x, T + 1);
+    });
+    for (const [cls, col] of STAB) {
+      ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1.1;
+      res.poles.forEach((list, j) => list.forEach(pl => {
+        if (pl.stable !== cls) return;
+        const x = X(pl.f), y = Y(res.orders[j]);
+        ctx.beginPath();
+        if (cls === 's') { ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); }
+        else if (cls === 'fv' || cls === 'fd') { ctx.arc(x, y, 2.6, 0, 7); ctx.stroke(); }
+        else if (cls === 'f') { ctx.moveTo(x - 2.5, y); ctx.lineTo(x + 2.5, y); ctx.moveTo(x, y - 2.5); ctx.lineTo(x, y + 2.5); ctx.stroke(); }
+        else { ctx.globalAlpha = 0.7; ctx.arc(x, y, 1.2, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+      }));
+    }
+    ctx.restore();
+    if (o.hover) { // the pole under the mouse
+      const pl = o.hover, x = X(pl.f), y = Y(pl.order), t = `${fmt(+pl.f.toFixed(4))} Hz · ${(pl.zeta * 100).toFixed(2)} % · order ${pl.order} · ${STAB.find(s => s[0] === pl.stable)[2]}`;
+      ctx.strokeStyle = '#1883d7'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
+      ctx.font = '10px sans-serif'; const tw = ctx.measureText(t).width + 8;
+      ctx.fillStyle = cs.getPropertyValue('--geo-bg').trim() || '#fff'; ctx.globalAlpha = 0.92; ctx.fillRect(W - R - tw - 2, T + 2, tw, 15); ctx.globalAlpha = 1;
+      ctx.fillStyle = ink; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(t, W - R - 6, T + 4);
+    }
+  }
+  function nearestPole(v, cv, e) { // the pole within 9 pixels of the pointer
+    const res = v.ssiRes, m = v.stabMap; if (!res || !m) return null;
+    const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, bd = 81;
+    res.poles.forEach((list, j) => list.forEach(pl => { const d = (m.X(pl.f) - px) ** 2 + (m.Y(res.orders[j]) - py) ** 2; if (d < bd) { bd = d; best = pl; } }));
+    return best;
+  }
+  function wireStab(w, v, cv) {
+    cv.addEventListener('pointermove', e => plotStab(w, v, cv, { hover: nearestPole(v, cv, e) }));
+    cv.addEventListener('pointerleave', () => plotStab(w, v, cv));
+    cv.addEventListener('click', e => UI.guard(() => {
+      const pl = nearestPole(v, cv, e); if (!pl) return;
+      const g = v.ssiGroups.groups.find(x => x.poles.includes(pl));
+      if (!g) throw new Error('Not a stable pole (frequency, damping and shape): click a column of red dots');
+      if (!v.ssiSel.includes(g)) { v.ssiSel.push(g); v.ssiSel.sort((x, y) => x.f - y.f); }
+      ssiAnimate(w, v, g);
+    })());
+  }
+  async function ssiDialog(w, v) {
+    const p = P(w), o = p.ssi, d = defaults().ssi;
+    const fields = [
+      { key: 'maxOrder', label: 'Highest model order', type: 'number', value: o.maxOrder, min: 4, max: SSI.MAX_ORDER, step: 2, hint: 'twice the number of modes expected, or more; at most ' + SSI.MAX_ORDER },
+      { key: 'blockRows', label: 'Block rows', type: 'number', value: o.blockRows, min: 0, step: 1, hint: '0 = automatic: the correlations span 3 periods of the lowest FDD peak shown' },
+      { key: 'refs', label: 'Reference channels', type: 'select', options: [['all', 'All channels'], ['ref', 'The reference DOFs (DOFs tab)']], value: o.refs },
+      ...(v.setups && v.setups.length > 1 ? [{ key: 'setup', label: 'Setup', type: 'select', options: v.setups.map(s => [String(s), 'Setup ' + s]), value: String(o.setup || v.setups[0]), hint: 'one setup at a time: setups were not recorded together' }] : []),
+      { type: 'section', label: 'Stable poles' },
+      { key: 'df', label: 'Frequency within (%)', type: 'number', value: o.df, min: 0.01 },
+      { key: 'dz', label: 'Damping within (%)', type: 'number', value: o.dz, min: 0.01 },
+      { key: 'mac', label: 'Shape MAC at least', type: 'number', value: o.mac, hint: 'each against the pole of the next lower order' },
+      { key: 'minOrders', label: 'A mode needs stable poles at', type: 'number', value: o.minOrders, min: 0, step: 1, hint: 'orders; 0 = 30 % of the orders (at least 3)' }];
+    const r = await dialog({ title: 'SSI-COV settings', intro: 'Covariance-driven stochastic subspace identification in the frequency range shown in the FDD tab.', fields,
+      validate: x => !(x.maxOrder >= 4 && x.maxOrder <= SSI.MAX_ORDER) ? `The highest order is from 4 to ${SSI.MAX_ORDER}` : !(x.blockRows >= 0) ? 'Block rows: 0 or more' : !(x.df > 0 && x.dz > 0) ? 'The frequency and damping limits are above 0' : !(x.mac > 0 && x.mac <= 1) ? 'The MAC level is between 0 and 1' : !(x.minOrders >= 0) ? 'Orders: 0 or more' : null,
+      extra: [{ label: 'Defaults', run: (x, inp) => { for (const k of ['maxOrder', 'blockRows', 'df', 'dz', 'mac', 'minOrders']) inp[k].value = d[k]; inp.refs.value = d.refs; } }], ok: 'Apply' });
+    if (!r) return;
+    Object.assign(o, { maxOrder: Math.round(r.maxOrder / 2) * 2, blockRows: Math.round(r.blockRows), refs: r.refs, df: r.df, dz: r.dz, mac: r.mac, minOrders: Math.round(r.minOrders) }, r.setup ? { setup: +r.setup } : {});
+    APP.emit();
+    if (v.ssiRes) await ssiRun(w, v); else refreshSide(w, v);
+  }
+  function ssiUse(w, v) {
+    const p = P(w), res = v.ssiRes, ms = v.ssiSel || [];
+    if (!res || !ms.length) throw new Error('No SSI-COV modes yet: press Run SSI-COV');
+    p.modes = ms.map(m => {
+      const re = p.dofs.map(() => 0), im = p.dofs.map(() => 0);
+      res.ks.forEach((k, j) => { re[k] = round6(m.shape.re[j]); im[k] = round6(m.shape.im[j]); });
+      return { method: 'SSI-COV', f0: round6(m.f), fPeak: round6(m.f), f: round6(m.f), fd: round6(m.f * Math.sqrt(1 - m.zeta * m.zeta)), zeta: round6(m.zeta), r2: null, n: m.orders, bins: 0, band: null, note: null,
+        shape: { re, im }, setups: null, spread: null, ssi: { orders: m.orders, from: m.from, fSpread: round6(m.fSpread), zetaSpread: round6(m.zetaSpread), setup: res.setup } };
+    });
+    p.modesInfo = null;
+    p.ssiInfo = { at: new Date().toISOString(), setup: res.setup, setups: res.setups, channels: res.l, refs: res.r, seconds: round6(res.N / res.fs), fs: round6(v.fs), fsUsed: round6(res.fs),
+      blockRows: res.i, orders: [res.orders[0], res.orders[res.orders.length - 1]], range: [round6(res.fMin), round6(res.fMax)], df: p.ssi.df, dz: p.ssi.dz, mac: p.ssi.mac, minOrders: v.ssiGroups.minOrders };
+    v.modeCorr = null; v.modesOf = v.chan; v.modeSel = 0;
+    if (p.fe) p.fe.choice = {}; // the modes are numbered anew
+    v.tab = 'modes'; buildTabs(w, v); buildBar(w, v); refreshSide(w, v); APP.emit();
+    toast(`${ms.length} SSI-COV mode${ms.length === 1 ? '' : 's'} in the Modes tab`);
+  }
+
   /* ---------- Modes: frequency and damping by Enhanced FDD, MAC, export ---------- */
   function efddSpectra(w, v) { // the spectral matrix for damping, with its own (finer) frequency resolution
     const p = P(w);
@@ -1222,27 +1449,34 @@
       btn('Copy', () => copyModes(w), 'Copy the table (tab-separated, for Excel or Word)'),
       btn('Excel…', () => exportModes(w, v), 'Save modes, MAC matrix, mode shapes and settings as an Excel workbook (.xlsx)')));
     if (!p.dofs.length) { pane.append(h('p', { class: 'geo-hint' }, 'Assign the measured channels in the DOFs tab first.')); feSection(w, v); return; }
-    if (!ms.length) { pane.append(h('p', { class: 'geo-hint' }, 'Press "Identify modes" (or ▶ Run) to estimate the natural frequency and damping of each peak of the FDD tab. Zoom the FDD plot first to limit the range.')); feSection(w, v); return; }
-    const info = p.modesInfo;
-    if (info) pane.append(h('p', { class: 'geo-hint' }, `${info.setups > 1 ? info.setups + ' setups, ' : ''}${info.channels} channels · ${fmt(info.seconds)} s at ${fmt(info.fs)} Hz · Δf ${fmt(info.df)} Hz (${info.seg} segments of ${info.L})` +
+    if (!ms.length) { pane.append(h('p', { class: 'geo-hint' }, 'Press "Identify modes" (or ▶ Run) to estimate the natural frequency and damping of each peak of the FDD tab. Zoom the FDD plot first to limit the range. The SSI-COV tab finds modes another way and can put them here.')); feSection(w, v); return; }
+    const info = p.modesInfo, si = p.ssiInfo, isSsi = m => m.method === 'SSI-COV';
+    if (info && ms.some(m => !isSsi(m))) pane.append(h('p', { class: 'geo-hint' }, `EFDD: ${info.setups > 1 ? info.setups + ' setups, ' : ''}${info.channels} channels · ${fmt(info.seconds)} s at ${fmt(info.fs)} Hz · Δf ${fmt(info.df)} Hz (${info.seg} segments of ${info.L})` +
       (v.modesOf !== v.chan ? ` · from ${new Date(info.at).toLocaleString()} – press Identify modes to update` : '')));
-    // the table: click a row to animate the mode and see its correlation function
+    if (si && ms.some(isSsi)) pane.append(h('p', { class: 'geo-hint' }, `SSI-COV: ${si.setups > 1 ? `setup ${si.setup}, ` : ''}${si.channels} channels (${si.refs} as references) · ${fmt(si.seconds)} s at ${fmt(si.fsUsed)} Hz · ${si.blockRows} block rows · orders ${si.orders[0]} to ${si.orders[1]}` +
+      (v.modesOf !== v.chan ? ` · from ${new Date(si.at).toLocaleString()}; run the SSI-COV tab again to update` : '')));
+    // the table: click a row to animate the mode and see its correlation function (EFDD) or its own shape (SSI-COV)
     const a = p.anim;
     const rows = ms.map((m, k) => {
-      const fit = m.note ? h('span', { class: 'geo-warn', title: m.note }, '⚠') : h('span', { title: `${m.n} extremes of the correlation, fitted with R² ${m.r2 != null ? m.r2.toFixed(3) : '–'}; bell of ${m.bins} bins (${fmt(m.band[0])} – ${fmt(m.band[1])} Hz)` }, m.r2 != null ? m.r2.toFixed(3) : '–');
+      const fit = isSsi(m) ? h('span', { title: 'SSI-COV fits no correlation: see the number of stable orders in the Method column' }, '–')
+        : m.note ? h('span', { class: 'geo-warn', title: m.note }, '⚠') : h('span', { title: `${m.n} extremes of the correlation, fitted with R² ${m.r2 != null ? m.r2.toFixed(3) : '–'}; bell of ${m.bins} bins (${fmt(m.band[0])} – ${fmt(m.band[1])} Hz)` }, m.r2 != null ? m.r2.toFixed(3) : '–');
       const del = h('button', { class: 'geo-x', title: 'Remove this mode' }, '×'); del.onclick = e => { e.stopPropagation(); ms.splice(k, 1); if (v.modeCorr) v.modeCorr.splice(k, 1); v.modeSel = 0; refreshSide(w, v); APP.emit(); };
       const zt = Number.isFinite(m.zeta) ? (m.zeta * 100).toFixed(2) : '–', perSetup = m.setups ? m.setups.map(s => `Setup ${s.setup}: ${s.f.toFixed(3)} Hz, ${s.zeta != null ? (s.zeta * 100).toFixed(2) + ' %' : '–'}`).join('\n') : '';
-      const zc = m.setups ? h('span', { title: perSetup + (m.spread && m.spread.zeta != null ? `\nspread: ±${(m.spread.zeta * 100).toFixed(2)} %` : '') }, zt + (m.spread && m.spread.zeta != null ? ` ±${(m.spread.zeta * 100).toFixed(2)}` : '')) : zt;
-      return [String(k + 1), m.f.toFixed(3), zc, m.fPeak.toFixed(3), fit, del];
+      const zc = m.setups ? h('span', { title: perSetup + (m.spread && m.spread.zeta != null ? `\nspread: ±${(m.spread.zeta * 100).toFixed(2)} %` : '') }, zt + (m.spread && m.spread.zeta != null ? ` ±${(m.spread.zeta * 100).toFixed(2)}` : ''))
+        : isSsi(m) && m.ssi ? h('span', { title: `spread over the orders: ±${(m.ssi.zetaSpread * 100).toFixed(2)} %` }, zt) : zt;
+      const method = isSsi(m) ? h('span', { title: `SSI-COV: stable at ${m.ssi ? m.ssi.orders : '?'} model orders${m.ssi ? `, frequency spread ±${fmt(m.ssi.fSpread)} Hz` : ''}` }, `SSI · ${m.ssi ? m.ssi.orders : ''}`)
+        : h('span', { title: `Enhanced FDD on the peak of the first singular value at ${m.fPeak.toFixed(3)} Hz` }, 'EFDD');
+      return [String(k + 1), m.f.toFixed(3), zc, method, fit, del];
     });
-    const t = table(['Mode', 'f (Hz)', 'Damping (%)', 'FDD peak', 'Fit R²', ''], rows, ['44px', null, null, null, '56px', '24px']);
+    const t = table(['Mode', 'f (Hz)', 'Damping (%)', 'Method', 'Fit R²', ''], rows, ['44px', null, null, '62px', '56px', '24px']);
     t.classList.add('geo-modes');
     [...t.querySelectorAll('tr')].slice(1).forEach((tr, k) => {
+      const m = ms[k];
       if (k === v.modeSel) tr.classList.add('on');
-      const playing = (a.mode === 'fdd' || a.mode === 'ods') && Math.abs(ms[k].fPeak - a.freq) <= 1.5 * Math.max(v.df || 0, 1e-9);
+      const playing = isSsi(m) ? a.mode === 'shape' && v.shapeAnim && v.shapeAnim.src === m : (a.mode === 'fdd' || a.mode === 'ods') && Math.abs(m.fPeak - a.freq) <= 1.5 * Math.max(v.df || 0, 1e-9);
       if (playing) tr.classList.add('playing');
-      tr.title = 'Click to animate this mode';
-      tr.addEventListener('click', () => { v.modeSel = k; pickFreq(w, v, ms[k].f0 || ms[k].fPeak); refreshSide(w, v); });
+      tr.title = isSsi(m) ? 'Click to animate this mode\'s shape' : 'Click to animate this mode';
+      tr.addEventListener('click', () => { v.modeSel = k; if (isSsi(m)) animateMode(w, v, m); else { pickFreq(w, v, m.f0 || m.fPeak); refreshSide(w, v); } });
     });
     pane.append(t);
     if (ms.some(m => m.setups)) { // how well the setups fitted together
@@ -1266,7 +1500,8 @@
     feSection(w, v);
     // the selected mode's correlation function with the fitted decay
     const corr = v.modesOf === v.chan && v.modeCorr && v.modeCorr[v.modeSel];
-    if (corr) {
+    if (ms[v.modeSel] && isSsi(ms[v.modeSel])) pane.append(h('p', { class: 'geo-hint' }, `Mode ${v.modeSel + 1} comes from SSI-COV: its stabilization diagram is in the SSI-COV tab.`));
+    else if (corr) {
       pane.append(h('p', { class: 'geo-hint' }, `Mode ${v.modeSel + 1}${ms[v.modeSel] && ms[v.modeSel].setups ? ' (setup ' + ms[v.modeSel].setups[0].setup + ')' : ''}: correlation function (normalised); dots: the extremes fitted, dashed: the decay e^(−ζωt)`));
       const cv = h('canvas', { class: 'geo-svd geo-corr' }); pane.append(cv);
       requestAnimationFrame(() => plotCorr(v, cv, corr));
@@ -1371,12 +1606,27 @@
     ctx.fillStyle = '#1883d7'; for (const e of c.ext) { const n = Math.round(e.t), s = c.r[n] >= 0 ? 1 : -1; ctx.beginPath(); ctx.arc(X(e.t), Y(s * e.v), 2.2, 0, 7); ctx.fill(); }
     ctx.restore();
   }
+  // an SSI-COV mode of the Modes tab: its own shape, on the DOFs of the setup it came from
+  function animateMode(w, v, m) {
+    const p = P(w), s = m.ssi ? m.ssi.setup : null, on = d => s == null || setupOf(d) === s;
+    animShape(w, v, p.dofs.map((d, k) => on(d) ? m.shape.re[k] : NaN), p.dofs.map((d, k) => on(d) ? m.shape.im[k] : NaN), m.f,
+      `Mode at ${fmt(m.f)} Hz (SSI-COV) · damping ${Number.isFinite(m.zeta) ? (m.zeta * 100).toFixed(2) + ' %' : '–'}`, m);
+  }
+  // Enhanced FDD again for the modes it found, with the SSI-COV modes kept as they are
+  function keepSsi(w, v, efddFreqs) {
+    const p = P(w), ssi = p.modes.filter(m => m.method === 'SSI-COV');
+    identifyModes(w, v, efddFreqs(p.modes.filter(m => m.method !== 'SSI-COV')));
+    if (!ssi.length) return;
+    const corr = new Map(p.modes.map((m, k) => [m, v.modeCorr ? v.modeCorr[k] : null]));
+    p.modes = p.modes.concat(ssi).sort((x, y) => x.f - y.f);
+    v.modeCorr = p.modes.map(m => corr.get(m) || null);
+  }
   function identifyFromPeaks(w, v) {
     spectra(w, v);
     if (!v.sv) throw new Error(v.issue || 'The spectra of the channels could not be calculated');
     const bins = fddPeakBins(v);
     if (!bins.length) throw new Error('No clear peaks in the frequency range shown in the FDD tab');
-    identifyModes(w, v, bins.map(b => b * v.df)); v.modeSel = 0;
+    identifyModes(w, v, bins.map(b => b * v.df)); v.modeSel = 0; P(w).ssiInfo = null; // all modes by Enhanced FDD
     refreshSide(w, v); buildBar(w, v);
     const ms = P(w).modes; toast(`${ms.length} mode${ms.length === 1 ? '' : 's'}: ` + ms.map(m => `${m.f.toFixed(2)} Hz (${Number.isFinite(m.zeta) ? (m.zeta * 100).toFixed(2) + ' %' : '–'})`).join(', '));
   }
@@ -1384,7 +1634,7 @@
     const p = P(w), a = p.anim;
     if (!((a.mode === 'fdd' || a.mode === 'ods') && a.freq > 0)) throw new Error('Pick a frequency first: click a peak in the FDD tab');
     spectra(w, v);
-    identifyModes(w, v, p.modes.map(m => m.f0 || m.fPeak).concat([a.freq]));
+    keepSsi(w, v, efdd => efdd.map(m => m.f0 || m.fPeak).concat([a.freq]));
     v.modeSel = Math.max(0, p.modes.findIndex(m => Math.abs(m.fPeak - a.freq) <= 2 * Math.max(v.df || 0, 1e-9)));
     refreshSide(w, v); buildBar(w, v);
   }
@@ -1403,14 +1653,17 @@
       extra: [{ label: 'Defaults', run: (x, inp) => { const d = defaults().efdd; ['nseg', 'macMin', 'hi', 'lo'].forEach(k => { inp[k].value = d[k]; }); inp.window.checked = d.window; } }], ok: 'Apply' });
     if (!r) return;
     Object.assign(e, { nseg: Math.round(r.nseg), macMin: r.macMin, hi: r.hi, lo: r.lo, window: r.window });
-    if (p.modes.length) { identifyModes(w, v, p.modes.map(m => m.f0 || m.fPeak)); toast('Modes updated with the new settings'); }
+    if (p.modes.some(m => m.method !== 'SSI-COV')) { keepSsi(w, v, efdd => efdd.map(m => m.f0 || m.fPeak)); toast('Modes updated with the new settings'); }
     refreshSide(w, v); buildBar(w, v);
   }
   function modeRows(p) {
     const multi = p.modes.some(m => m.spread);
-    return [['Mode', 'Frequency (Hz)', 'Damping ratio (%)', 'Damped frequency (Hz)', 'FDD peak (Hz)', 'Fit R²', 'Extremes used', 'Bell from (Hz)', 'Bell to (Hz)', 'Note', ...(multi ? ['Frequency spread (Hz)', 'Damping spread (%)', 'Setups'] : [])],
-      ...p.modes.map((m, k) => [k + 1, { v: m.f, fmt: '0.000' }, { v: Number.isFinite(m.zeta) ? m.zeta * 100 : null, fmt: '0.00' }, { v: m.fd, fmt: '0.000' }, { v: m.fPeak, fmt: '0.000' },
-        { v: m.r2, fmt: '0.000' }, m.n, { v: m.band[0], fmt: '0.000' }, { v: m.band[1], fmt: '0.000' }, m.note || '',
+    const ssi = m => m.method === 'SSI-COV', anySsi = p.modes.some(ssi);
+    return [['Mode', 'Method', 'Frequency (Hz)', 'Damping ratio (%)', 'Damped frequency (Hz)', 'FDD peak (Hz)', 'Fit R²', 'Extremes used', 'Bell from (Hz)', 'Bell to (Hz)',
+      ...(anySsi ? ['Stable orders', 'Frequency spread over orders (Hz)', 'Damping spread over orders (%)'] : []), 'Note', ...(multi ? ['Frequency spread (Hz)', 'Damping spread (%)', 'Setups'] : [])],
+      ...p.modes.map((m, k) => [k + 1, ssi(m) ? 'SSI-COV' : 'Enhanced FDD', { v: m.f, fmt: '0.000' }, { v: Number.isFinite(m.zeta) ? m.zeta * 100 : null, fmt: '0.00' }, { v: m.fd, fmt: '0.000' },
+        { v: ssi(m) ? null : m.fPeak, fmt: '0.000' }, { v: m.r2, fmt: '0.000' }, ssi(m) ? '' : m.n, { v: m.band ? m.band[0] : null, fmt: '0.000' }, { v: m.band ? m.band[1] : null, fmt: '0.000' },
+        ...(anySsi ? (ssi(m) && m.ssi ? [m.ssi.orders, { v: m.ssi.fSpread, fmt: '0.0000' }, { v: m.ssi.zetaSpread * 100, fmt: '0.00' }] : ['', { v: null }, { v: null }]) : []), m.note || '',
         ...(multi ? [{ v: m.spread ? m.spread.f : null, fmt: '0.000' }, { v: m.spread && m.spread.zeta != null ? m.spread.zeta * 100 : null, fmt: '0.00' }, m.setups ? m.setups.length : 1] : [])])];
   }
   async function copyModes(w) {
@@ -1423,9 +1676,17 @@
     const head = ms.map((m, k) => `Mode ${k + 1} (${m.f.toFixed(3)} Hz)`);
     const M = GM.macMatrix(ms.map(m => ({ re: Float64Array.from(m.shape.re), im: Float64Array.from(m.shape.im) })));
     const dofName = d => { const x = S.wins.get(d.win); return x ? x.title : 'W' + d.win; }, nodeName = id => { const n = p.nodes.find(q => q.id === id); return n && n.name ? `${id} ${n.name}` : id; };
-    const info = p.modesInfo || {};
+    const info = p.modesInfo || {}, si = p.ssiInfo, hasEfdd = ms.some(m => m.method !== 'SSI-COV'), hasSsi = ms.some(m => m.method === 'SSI-COV');
+    const efddRows = hasEfdd ? [['Setups', info.setups ?? 1], ['Channels', info.channels ?? p.dofs.length], ['Record length (s)', info.seconds ?? ''], ['Sample rate (Hz)', info.fs ?? ''],
+      ['Averaged segments (damping)', info.seg ?? p.efdd.nseg], ['Frequency resolution (Hz)', info.df ?? ''],
+      ['MAC level of the bell', info.macMin ?? p.efdd.macMin], ['Correlation fit range', `${info.hi ?? p.efdd.hi} down to ${info.lo ?? p.efdd.lo}`],
+      ['Window correction', (info.window ?? p.efdd.window) ? 'yes' : 'no'], []] : [];
+    const ssiRows = hasSsi && si ? [[{ v: 'SSI-COV', bold: true }], ['Identified', new Date(si.at).toLocaleString()], ...(si.setups > 1 ? [['Setup', si.setup]] : []), ['Channels', si.channels], ['Reference channels', si.refs],
+      ['Record length (s)', si.seconds], ['Sample rate (Hz)', si.fs], ['Sample rate used (Hz)', si.fsUsed], ['Frequency range (Hz)', `${si.range[0]} to ${si.range[1]}`], ['Block rows', si.blockRows],
+      ['Model orders', `${si.orders[0]} to ${si.orders[1]}, in steps of 2`], ['Stable pole', `frequency within ${si.df} %, damping within ${si.dz} %, shape MAC ≥ ${si.mac}, against the next lower order`],
+      ['A mode', `stable poles at ${si.minOrders} orders or more, within 1 % in frequency and MAC ≥ 0.9; its frequency and damping are their medians`], []] : [];
     const book = [
-      { name: 'Modes', rows: modeRows(p), widths: [7, 15, 17, 21, 14, 9, 14, 14, 13, 40] },
+      { name: 'Modes', rows: modeRows(p), widths: [7, 14, 15, 17, 21, 14, 9, 14, 14, 13, ...(ms.some(m => m.method === 'SSI-COV') ? [13, 30, 29] : []), 40] },
       { name: 'MAC', rows: [['MAC', ...head], ...M.map((row, i) => [head[i], ...row.map(x => ({ v: x, fmt: '0.000' }))])], widths: [20, ...head.map(() => 18)] },
       { name: 'Mode shapes', rows: [['Channel', 'Node', 'Direction', ...head], ...p.dofs.map((d, k) => [dofName(d), nodeName(d.node) ?? '', d.dir, ...ms.map(m => ({ v: m.shape.re[k], fmt: '0.000' }))])],
         widths: [28, 18, 10, ...head.map(() => 18)] },
@@ -1440,12 +1701,9 @@
       })() : []),
       { name: 'Info', header: 0, widths: [34, 60], rows: [
         [{ v: 'Modal identification – ' + w.title, bold: true }], [],
-        ['Method', 'Frequency Domain Decomposition (peaks) and Enhanced FDD (frequency and damping)'],
-        ['Exported', new Date().toLocaleString()], ['Identified', info.at ? new Date(info.at).toLocaleString() : ''],
-        ['Setups', info.setups ?? 1], ['Channels', info.channels ?? p.dofs.length], ['Record length (s)', info.seconds ?? ''], ['Sample rate (Hz)', info.fs ?? ''],
-        ['Averaged segments (damping)', info.seg ?? p.efdd.nseg], ['Frequency resolution (Hz)', info.df ?? ''],
-        ['MAC level of the bell', info.macMin ?? p.efdd.macMin], ['Correlation fit range', `${info.hi ?? p.efdd.hi} down to ${info.lo ?? p.efdd.lo}`],
-        ['Window correction', (info.window ?? p.efdd.window) ? 'yes' : 'no'], [],
+        ['Method', [hasEfdd ? 'Frequency Domain Decomposition (peaks) and Enhanced FDD (frequency and damping)' : '', hasSsi ? 'covariance-driven stochastic subspace identification (SSI-COV)' : ''].filter(Boolean).join('; ') + (hasEfdd && hasSsi ? ' (see the Method column)' : '')],
+        ['Exported', new Date().toLocaleString()], ...(hasEfdd ? [['Identified', info.at ? new Date(info.at).toLocaleString() : '']] : []),
+        ...efddRows, ...ssiRows,
         ['Mode shapes', 'real part, normalised so the largest component is 1' + (ms.some(m => m.setups) ? '; setups scaled onto each other through the shared DOFs (least squares) and averaged' : '')],
         ['MAC', '1 = identical shapes, 0 = unrelated']] }];
     download(UI.safeName(w.title) + ' modes.xlsx', root.FORMATS.xlsx(book));
@@ -1734,7 +1992,7 @@
     if (v.running) return 'georun';
     if (v.tool !== 'select') return 'geodraw';
     const roving = v.setups && v.setups.length > 1; // several setups: the Roving Tests pages
-    return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
+    return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', ssi: 'geossi', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
   root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, bridgeModelExample, openGeometry, helpTopic };

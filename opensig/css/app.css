@@ -591,12 +591,16 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .geo-mac th { font-weight: 600; color: var(--geo-muted); padding: 2px 5px; }
 .geo-mac td { padding: 2px 5px; text-align: center; color: var(--geo-ink); }
 .geo .geo-corr { height: 170px; cursor: default; }
+.geo .geo-svd.geo-stab { height: 280px; cursor: pointer; } /* SSI-COV stabilization diagram */
+.geo-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 3px 0 2px; font-size: 10px; color: var(--geo-muted); }
+.geo-legend b { font-weight: 700; }
+.geo-legend .geo-legend-fdd { color: var(--geo-muted); }
 .geo-sub { font-weight: 600; margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--geo-line); }
 .geo-mac th.geo-click { cursor: pointer; text-decoration: underline; }
 .geo-chip.on:hover { color: #fff; } /* the chip being animated stays readable under the pointer */
 .geo-mac td.geo-pair { font-weight: 700; outline: 2px solid #1883d7; outline-offset: -2px; }
-.geo-tabs { flex: none; display: flex; border-bottom: 1px solid var(--geo-line); }
-.geo-tab { flex: 1; font: 11px var(--sans); padding: 5px 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--geo-ink); cursor: pointer; }
+.geo-tabs { flex: none; display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--geo-line); }
+.geo-tab { flex: 1 0 auto; font: 11px var(--sans); padding: 5px 3px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--geo-ink); cursor: pointer; }
 .geo-tab.on { border-bottom-color: #1883d7; font-weight: 600; }
 .geo-pane { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 .geo-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-bottom: 6px; }

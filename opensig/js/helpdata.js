@@ -826,7 +826,39 @@ ${EQ`r(n)=\frac{1}{c_w(n)}\sum_{m\in\text{bell}}s_1(f_m)\cos\frac{2\pi mn}{L}`}
 <p>Between the two correlation levels (0.9 down to 0.2 by default), the extremes ${M`\left|r(t_e)\right|`} – each refined by a parabola – decay as ${M`e^{-\sigma t}`}. A straight line through ${M`\ln\left|r(t_e)\right|`} gives ${M`\sigma`} (R² is the quality of this fit), and the zero crossings of ${M`r`}, half a period apart, give the damped frequency ${M`f_d`}:</p>
 ${EQ`\omega_d=2\pi f_d,\qquad\omega_n=\sqrt{\sigma^2+\omega_d^2},\qquad f=\frac{\omega_n}{2\pi},\qquad\zeta=\frac{\sigma}{\omega_n}`}
 ${NOTE('Damping from ambient data scatters: with a few minutes of record, expect about ±0.2–0.5 percentage points. Longer records (10–20 minutes or more, at least a few hundred periods of the lowest mode) give steadier values. The mode table is saved with the workspace.')}
-${SEE('geofe', 'geoanim', 'georun', 'georoving')}`),
+<p>The ${L('geossi', 'SSI-COV tab')} finds the modes another way and can put them in this table; the <b>Method</b> column says which way each mode was found (<i>SSI</i> with the number of model orders it is stable at). <b>Identify modes</b> replaces every mode with Enhanced FDD; <b>+ Current</b> and <b>Settings…</b> keep the SSI-COV modes as they are.</p>
+${SEE('geossi', 'geofe', 'geoanim', 'georun', 'georoving')}`),
+      T('geossi', 'SSI-COV: modes in the time domain', ['SSI', 'SSI-COV', 'stochastic subspace identification', 'covariance', 'subspace', 'stabilization diagram', 'stabilisation diagram', 'model order', 'poles', 'operational modal analysis', 'OMA', 'damping', 'state space'], `
+<p>The <b>SSI-COV</b> tab of the Geometry window identifies the modes by <b>covariance-driven stochastic subspace identification</b> (Peeters and De Roeck, 1999). Where FDD looks for peaks in the spectra, SSI-COV fits models of the structure to the correlations between the channels in the time domain. Each model order gives a set of <i>poles</i> (frequency, damping and mode shape), and the poles that stay the same as the order grows are the modes.</p>
+<p>On the bridge example (the four modes are known), the damping of SSI-COV varied about half as much from one 300 s record to the next as that of Enhanced FDD, and its mean over six 600 s records was within 6 % of the true damping.</p>
+<h2>Using it</h2>
+<ol><li>Zoom the plot of the FDD tab to the frequencies of interest. SSI-COV looks at that range: the signals are low-passed and resampled so that the top of the range is at most 80 % of the new Nyquist frequency, and poles outside the range are left out.</li>
+<li>Press <b>Run SSI-COV</b>. The <b>stabilization diagram</b> shows every pole at its frequency (across) and model order (up), with the first singular value of the FDD tab behind it:
+<ul><li>● red: stable in frequency, damping and shape against the pole of the next lower order;</li>
+<li>○ blue: stable in frequency and shape; ○ green: in frequency and damping; + yellow: in frequency only;</li>
+<li>· grey: new or not stable.</li></ul>
+A vertical column of red dots is a mode. Point at a pole to read its frequency, damping and order.</li>
+<li>The modes are picked by themselves: the red poles less than 1 % apart in frequency and alike in shape (MAC at least 0.9) form a group, and a group with stable poles at 30 % of the orders or more (at least 3) is a mode. Its frequency and damping are the medians of the group; point at them for their spread over the orders. Click a column of red dots to add a mode that was not picked; × leaves one out.</li>
+<li>Click a row to animate the mode's own shape (<i>Identified mode shape</i>). <b>MAC FDD</b> compares it with the FDD shape at its frequency: close to 1 when both ways agree.</li>
+<li><b>Use as modes</b> puts the modes in the ${L('geomodes', 'Modes tab')}, in place of the modes there, where they can be compared with a model, copied and saved to Excel (the Info sheet lists the SSI-COV settings).</li></ol>
+<h2>Settings</h2>
+<ul><li><b>Highest model order</b> (40; up to 120): about twice the number of modes in the range, or more. Higher orders show more columns, and take longer.</li>
+<li><b>Block rows</b> (0 = automatic): how many lags of the correlations are used. Automatic: enough for them to span 3 periods of the lowest FDD peak in the range, and for the highest order.</li>
+<li><b>Reference channels</b>: all channels, or only the reference DOFs of the DOFs tab (fewer references: faster, but a mode the references do not see is missed).</li>
+<li>With several setups, SSI-COV works on one <b>setup</b> at a time, as they were not recorded together; its mode shapes cover that setup's DOFs.</li>
+<li><b>Stable poles</b>: frequency within 1 %, damping within 5 % and shape MAC at least 0.98, each against the nearest pole of the next lower order; and how many orders a mode needs (0 = 30 % of them).</li></ul>
+<h2>How it is calculated</h2>
+<p>The ${M`l`} channels ${M`\mathbf{y}(t)`} lose their mean; with ${M`r`} reference channels ${M`\mathbf{y}_\mathrm{ref}(t)`}, the correlations for the lags ${M`k=1\ldots 2i-1`} (by FFT) are</p>
+${EQ`\mathbf{R}_k=\frac{1}{N-k}\sum_{t=0}^{N-1-k}\mathbf{y}(t+k)\,\mathbf{y}_\mathrm{ref}(t)^T`}
+<p>They fill the block Toeplitz matrix of ${M`i`} block rows (${M`il\times ir`}), whose singular value decomposition, cut after the ${M`n`} largest singular values, gives the observability matrix ${M`\mathbf{O}`} of a model of order ${M`n`}:</p>
+${EQ`\mathbf{T}=\begin{bmatrix}\mathbf{R}_i & \mathbf{R}_{i-1} & \cdots & \mathbf{R}_1\\ \mathbf{R}_{i+1} & \mathbf{R}_i & \cdots & \mathbf{R}_2\\ \cdots & & & \\ \mathbf{R}_{2i-1} & \mathbf{R}_{2i-2} & \cdots & \mathbf{R}_i\end{bmatrix}=\mathbf{U}\mathbf{S}\mathbf{V}^T,\qquad\mathbf{O}=\mathbf{U}_n\mathbf{S}_n^{1/2}`}
+<p>The first ${M`l`} rows of ${M`\mathbf{O}`} are the output matrix ${M`\mathbf{C}`}. Shifted by one block row, ${M`\mathbf{O}`} gives the state matrix ${M`\mathbf{A}`} by least squares (${M`\mathbf{O}_{1:i-1}`}: the first ${M`i-1`} block rows, ${M`\mathbf{O}_{2:i}`}: the last):</p>
+${EQ`\mathbf{O}_{1:i-1}\,\mathbf{A}=\mathbf{O}_{2:i},\qquad\mathbf{A}\boldsymbol{\psi}=\mu\boldsymbol{\psi}`}
+<p>Each eigenvalue ${M`\mu`} of ${M`\mathbf{A}`} with a positive imaginary part is a pole (${M`f_s`}: the sample rate used):</p>
+${EQ`\lambda=f_s\ln\mu,\qquad f=\frac{\left|\lambda\right|}{2\pi},\qquad\zeta=-\frac{\operatorname{Re}\lambda}{\left|\lambda\right|},\qquad\boldsymbol{\varphi}=\mathbf{C}\boldsymbol{\psi}`}
+<p>Poles with a damping ratio of 0 or less, or of 20 % or more, are left out. The orders run from 2 to the highest in steps of 2. The singular vectors come from subspace iteration (5 passes) and an exact SVD of the small matrix that remains, the eigenvalues from the QR algorithm on the Hessenberg form of ${M`\mathbf{A}`}, the eigenvectors from inverse iteration.</p>
+${NOTE('Like every way of finding damping from ambient vibration, SSI-COV damping scatters from record to record: longer records give steadier values. Spurious poles (noise, harmonics of machines) can be stable too; a mode should also show as a peak in the FDD tab and have a sensible shape.')}
+${SEE('geomodes', 'geoanim', 'geofe')}`),
       T('geofe', 'Modes against a model', ['model', 'FE model', 'finite element', 'MIDAS', 'MIDAS Civil', 'eigenvalue', 'eigenvalue analysis', 'model modes', 'mode shape', 'MAC', 'cross MAC', 'frequency difference', 'theoretical modes', 'model updating', 'correlation'], `
 <p>The <b>Modes</b> tab compares the measured modes with the modes of a model, such as the MIDAS Civil model of the bridge: for each measured mode the model mode with the most similar shape, the difference of their frequencies, and the MAC between every measured and every model mode.</p>
 <h2>Getting the model modes</h2>
