@@ -71,7 +71,7 @@ ${SEE('keys', 'looks')}`),
 <p>Keyboard shortcuts:</p>
 ${KEYS()}
 ${SEE('zoom', 'cursors', 'harmonic')}`),
-      T('looks', 'Window styles and dark mode', ['dark', 'theme', 'style', 'window style', 'classic', 'grey', 'blue', 'glass', 'skin', 'night', 'colours'], `
+      T('looks', 'Window styles, dark mode and language', ['dark', 'theme', 'style', 'window style', 'classic', 'grey', 'blue', 'glass', 'skin', 'night', 'colours', 'language', 'Indonesian', 'Bahasa', 'Chinese', 'German', 'Deutsch', 'translation'], `
 <p><i>OpenSig</i> looks like classic Windows: windows with captions, white graphs, black axes and short tick marks. ${P('Window', 'Window style')} – or the <b>Window style</b> setting in ${P('File', 'Application settings…')} – chooses how the frames, menus, toolbars and dialogs look:</p>
 <table class="hv-table"><tr><th>Window style</th><th>Look</th></tr>
 <tr><td>Standard (light blue)</td><td>Flat frames with light-blue captions – the default</td></tr>
@@ -82,7 +82,10 @@ ${SEE('zoom', 'cursors', 'harmonic')}`),
 <h2>App icon</h2>
 <p>The <b>App icon</b> setting in ${P('File', 'Application settings…')} picks the OpenSig logo: <i>Blue wave</i> (the default), <i>Black wave</i> (the same on black), <i>Oscilloscope</i>, <i>Spectrum</i>, <i>Spectrogram</i>, <i>Mode shape</i>, <i>Retro grey</i> or <i>Black and white</i>. It appears on the welcome screen, in ${P('Help', 'About OpenSig…')} and in the browser tab, and in the desktop app as the window and taskbar icon. The icon of the program file itself – in the Start menu, on shortcuts and in the Mac Dock – stays the blue wave.</p>
 <p>Dark mode can be switched with ${P('Window', 'Dark mode')} (${K('Ctrl', 'Shift', 'D')}), the moon button on the toolbar, or in ${P('File', 'Application settings…')}, where it can also follow Windows. The desktop app darkens its title bar as well.</p>
-<p>The colours, grid and axes of single graphs can be changed further with ${L('graphstyle')}.</p>`),
+<p>The colours, grid and axes of single graphs can be changed further with ${L('graphstyle')}.</p>
+<h2>Language</h2>
+<p>The <b>Language</b> setting in ${P('File', 'Application settings…')} shows the menus, toolbars, dialogs, tabs and messages in English, Indonesian (Bahasa Indonesia), Simplified Chinese (简体中文) or German (Deutsch). <i>Automatic</i>, the default, takes the first of these in the language list of Windows (in a browser: of the browser), or English when none of them is there. A new language shows at once, without a restart.</p>
+<p>Some things stay in English: this manual and the calculation steps of the Cable tension window, window titles, the names of channels and files, the text drawn in the graphs (such as the time unit <i>sec</i>), the Excel export, the HTTP API and the MCP server, and the start screen and messages of the desktop app itself. Numbers keep the decimal point in every language.</p>`),
       T('about', 'About OpenSig', ['version', 'license', 'privacy', 'clean-room'], `
 <p><i>OpenSig</i> is an independent, clean-room signal analysis program. It contains no code, help text, artwork or licensing logic from other programs and is not affiliated with any other software vendor.</p>
 <p>${P('Help', 'About OpenSig…')} shows the version you have.</p>

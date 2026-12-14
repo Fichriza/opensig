@@ -903,8 +903,11 @@
 
   async function settingsDialog() {
     const s = S.settings;
+    const I18N = root.I18N, langName = c => (I18N.LANGS.find(l => l[0] === c) || [c, c])[1];
     const v = await dialog({ title: 'Application settings', fields: [
       { type: 'section', label: 'Display' },
+      { key: 'language', label: 'Language', type: 'select', value: s.language || 'auto', hint: 'menus, dialogs and messages; the Help manual is in English',
+        options: [['auto', `Automatic (${langName(I18N.resolve('auto'))})`], ...I18N.LANGS] },
       { key: 'windowStyle', label: 'Window style', type: 'select', options: APP.WINDOW_STYLES, value: s.windowStyle || 'standard', hint: 'also Window ▸ Window style; in dark mode every style uses the dark colours' },
       { key: 'appIcon', label: 'App icon', type: 'radio', cls: 'dlg-icons', wide: true, value: s.appIcon || 'classic', options: root.LOGOS ? root.LOGOS.options() : [['classic', 'Blue wave']],
         hint: 'on the welcome screen, in the About box and the browser tab, and – desktop app – as the window and taskbar icon' },
@@ -923,8 +926,9 @@
       { key: 'playLoop', label: 'Play in loop', type: 'check', value: s.playLoop }],
       extra: [{ label: 'Spectral analysis defaults…', run: () => spectralDefaults() }] });
     if (!v) return;
-    const organizeNow = v.autoOrganize && !s.autoOrganize;
+    const organizeNow = v.autoOrganize && !s.autoOrganize, newLang = v.language !== (s.language || 'auto');
     Object.assign(s, v, { digits: Math.round(v.digits) || 6 }); APP.saveSettings(); APP.applyTheme(); if (organizeNow) APP.arrange('organize'); if (root.LOGOS) root.LOGOS.apply();
+    if (newLang) I18N.set(v.language); // the whole page again in the new language
   }
 
   /* ---------- 3D tools ---------- */

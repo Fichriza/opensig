@@ -449,6 +449,17 @@ server has the user's reference.
   and taskbar icon through the `setIcon` host call); with a dark mode – Window ▸ Dark mode (Ctrl+Shift+D), the
   moon button, or Application settings ▸ Dark mode: Off / On / Follow Windows. The desktop app darkens its Windows
   title bar too.
+- **Languages:** the interface in English, Indonesian, Simplified Chinese or German (Application settings ▸ Language;
+  Automatic, the default, takes the first of them in the language list of Windows or the browser). The code writes
+  its interface in English and `js/i18n.js` translates what the page shows: text nodes and the `title`, `aria-label`
+  and `placeholder` attributes, watched by a MutationObserver, by exact texts and by patterns with `{0}` for the parts
+  that vary (a text of pieces joined by " · " is translated piece by piece). The tables are `js/lang/*.js`, one text
+  per line: `English ¦ Indonesian ¦ Chinese ¦ German`. The labels the Geometry window draws on its canvases ask
+  `I18N.t()`. Left in English: the user manual and the cable window's calculation steps (both prose around
+  formulas, marked `data-notr`), window titles, channel and file names, the text drawn in the graphs
+  (axis units such as "sec"), the Excel export, workspaces, the HTTP API and MCP server, and the desktop app's own
+  start screen and messages. `node test/i18n-extract.js --missing` lists the interface texts of
+  the code without a translation; `test/i18n.test.js` checks the tables against the code.
 
 ## Classic theme
 

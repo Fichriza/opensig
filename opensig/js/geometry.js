@@ -46,6 +46,7 @@
     defl: { unit: 'auto', method: 'freq', fLow: 0.5, fHigh: 0, rest0: 2, rest1: 2 } // deflection: the channels' unit and the integration (UI.integrationFields)
   });
   const P = w => w.op.params;
+  const tr = s => root.I18N ? root.I18N.t(s) : s; // a text drawn on a canvas, in the interface language (js/i18n.js)
   const fmt = v => isFinite(v) ? String(+(+v).toPrecision(6)) : '';
   const cylOf = p => p.cyl || (p.nodes.length ? (() => { const b = bounds(p.nodes); return { x: b.c[0], y: b.c[1], z: b.c[2], axis: 'Z' }; })() : null);
 
@@ -449,7 +450,7 @@
     ctx.fillStyle = ink; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.fillText(mm ? fmtMm(mm) : '100 %', x - 3, y0); ctx.fillText(mm ? fmtMm(mm / 2) : '50 %', x - 3, y0 + hh / 2); ctx.fillText('0', x - 3, y0 + hh);
     ctx.textBaseline = 'bottom';
-    if (mm) { ctx.textAlign = 'right'; ctx.fillText('Deflection (mm)', W - 6, y0 - 6); } else { ctx.textAlign = 'center'; ctx.fillText('Deflection', x + 2, y0 - 6); }
+    if (mm) { ctx.textAlign = 'right'; ctx.fillText(tr('Deflection (mm)'), W - 6, y0 - 6); } else { ctx.textAlign = 'center'; ctx.fillText(tr('Deflection'), x + 2, y0 - 6); }
   }
   function info(w, v) {
     const p = P(w), a = p.anim, sh = v.shape;
@@ -548,7 +549,10 @@
     });
     buildBar(w, v); wireView(w, v); buildTabs(w, v); refreshSide(w, v);
     new ResizeObserver(() => draw(w, v)).observe(v.root.querySelector('.geo-view'));
-    w.onClose = () => { if (v.raf) cancelAnimationFrame(v.raf); v.raf = 0; };
+    // another interface language: the texts drawn on the canvases again
+    const relang = () => { draw(w, v); v.root.querySelectorAll('canvas.geo-stab').forEach(cv => plotStab(w, v, cv)); };
+    if (typeof window !== 'undefined') window.addEventListener('opensig-language', relang);
+    w.onClose = () => { if (v.raf) cancelAnimationFrame(v.raf); v.raf = 0; if (typeof window !== 'undefined') window.removeEventListener('opensig-language', relang); };
     return v;
   }
   const changed = (w, v) => { v.shapeKey = null; draw(w, v); APP.emit(); };
@@ -1255,10 +1259,14 @@
       hint('It looks at the frequency range shown in the FDD tab: zoom the FDD plot to the frequencies of interest first. The signals are then resampled to that range. Press Run SSI-COV.');
       return;
     }
-    const last = res.orders[res.orders.length - 1];
-    hint(`${res.l} channel${res.l === 1 ? '' : 's'}${res.setups > 1 ? ` of setup ${res.setup}` : ''}, ${res.r === res.l ? 'all' : res.r} as reference${res.r === 1 ? '' : 's'} · ${fmt(+res.fMin.toFixed(3))} to ${fmt(+res.fMax.toFixed(3))} Hz` +
-      `${res.q > 1 ? ` · resampled to ${fmt(res.fs)} Hz` : ''} · ${res.i} block rows · orders ${res.orders[0]} to ${last} · ${Math.max(1, Math.round(res.ms))} ms` +
-      (v.ssiOf !== v.chan ? ' · the channels have changed since: press Run SSI-COV to update' : ''));
+    const last = res.orders[res.orders.length - 1], range = `${fmt(+res.fMin.toFixed(3))} to ${fmt(+res.fMax.toFixed(3))} Hz`;
+    // the line in parts, each a text of its own (so each can be translated)
+    pane.append(h('p', { class: 'geo-hint' },
+      res.setups > 1 ? (res.r === res.l ? `${res.l} channels of setup ${res.setup}, all as references · ${range}` : `${res.l} channels of setup ${res.setup}, ${res.r} as references · ${range}`)
+        : res.r === res.l ? `${res.l} channels, all as references · ${range}` : `${res.l} channels, ${res.r} as references · ${range}`,
+      res.q > 1 ? h('span', {}, ` · resampled to ${fmt(res.fs)} Hz`) : null,
+      h('span', {}, ` · ${res.i} block rows · orders ${res.orders[0]} to ${last} · ${Math.max(1, Math.round(res.ms))} ms`),
+      v.ssiOf !== v.chan ? h('span', {}, ' · the channels have changed since: press Run SSI-COV to update') : null));
     const cv = h('canvas', { class: 'geo-svd geo-stab', role: 'img', 'aria-label': 'Stabilization diagram: model order against frequency' }); pane.append(cv);
     pane.append(h('div', { class: 'geo-legend' }, ...STAB.slice().reverse().map(([k, col, label]) => h('span', {}, h('b', { style: 'color:' + col }, STAB_MARK[k]), ' ' + label)),
       h('span', {}, h('b', { class: 'geo-legend-fdd' }, '─'), ' first singular value (FDD)')));
@@ -1301,7 +1309,7 @@
     const ns = niceStep(nTop), fstep = niceStep(f1 - f0);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (let n = ns; n < nTop; n += ns) { ctx.strokeStyle = muted; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(L, Y(n)); ctx.lineTo(W - R, Y(n)); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = muted; ctx.fillText(String(n), L - 3, Y(n)); }
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('order', 2, 0);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(tr('order'), 2, 0);
     ctx.textAlign = 'center';
     for (let f = Math.ceil(f0 / fstep) * fstep; f <= f1 + fstep * 1e-6; f += fstep) { ctx.strokeStyle = muted; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(X(f), T); ctx.lineTo(X(f), H - B); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = muted; ctx.fillText(fmt(+f.toFixed(6)), X(f), H - B + 3); }
     ctx.strokeStyle = muted; ctx.strokeRect(L, T, W - L - R, H - T - B);

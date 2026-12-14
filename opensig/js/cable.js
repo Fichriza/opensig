@@ -115,7 +115,7 @@
     if (!w.op.params.use || typeof w.op.params.use !== 'object') w.op.params.use = {};
     v = { w, mouse: null };
     v.root = h('div', { class: 'geo cab' });
-    v.root.innerHTML = '<div class="geo-bar"></div><div class="cab-plot"><canvas></canvas></div><div class="cab-res"><div class="cab-left"></div><div class="cab-right"></div><div class="cab-calc" hidden></div></div>';
+    v.root.innerHTML = '<div class="geo-bar"></div><div class="cab-plot"><canvas></canvas></div><div class="cab-res"><div class="cab-left"></div><div class="cab-right"></div><div class="cab-calc" data-notr hidden></div></div>'; // the steps (prose around formulas) stay English, like the manual
     v.bar = v.root.querySelector('.geo-bar'); v.canvas = v.root.querySelector('canvas');
     v.left = v.root.querySelector('.cab-left'); v.right = v.root.querySelector('.cab-right'); v.calc = v.root.querySelector('.cab-calc');
     buildBar(w, v);

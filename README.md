@@ -94,6 +94,9 @@ Windows desktop app – the window and taskbar icon.*
 - **A complete user manual** inside the app, with the formulas behind every spectral analysis, and a classic Windows
   look in four window styles – standard, 1990s grey, 2000s blue and glass – with a dark mode, and a choice of eight app
   icons.
+- **Languages**: menus, dialogs and messages in English, Indonesian, Simplified Chinese or German, chosen in
+  File ▸ Application settings… ▸ Language or taken from the language of Windows. The user manual and the cable
+  window's calculation steps are in English.
 
 The detailed feature list, file formats, automation commands and technical notes are in
 [`opensig/README.md`](opensig/README.md).
