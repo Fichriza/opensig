@@ -15,10 +15,12 @@ const composed = new Set();
 const rows = files.flatMap(f => {
   const body = fs.readFileSync(path.join(langDir, f), 'utf8').match(/String\.raw`([\s\S]*?)`\);/g) || [];
   let joined = false;
-  return body.flatMap(b => b.split(/\r?\n/).slice(1, -1).filter(l => {
-    if (l.startsWith('#')) { joined = /^# put together at run time/.test(l); return false; }
-    return l.trim() !== '';
-  }).map(l => { const r = [f, ...l.split('¦').map(s => s.trim())]; if (joined) composed.add(r[1]); return r; }));
+  // one pass, so that a note applies to the rows under it up to the next note
+  return body.flatMap(b => b.split(/\r?\n/).slice(1, -1).flatMap(l => {
+    if (l.startsWith('#')) { joined = /^# put together at run time/.test(l); return []; }
+    if (l.trim() === '') return [];
+    const r = [f, ...l.split('¦').map(s => s.trim())]; if (joined) composed.add(r[1]); return [r];
+  }));
 });
 const holes = s => (s.match(/\{\d+\}/g) || []).sort();
 

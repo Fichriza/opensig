@@ -245,6 +245,11 @@ Mesh view (F2) ¦ Tampilan mesh (F2) ¦ 网格视图（F2） ¦ Gitteransicht (F
 Spectrogram view (F3) ¦ Tampilan spektrogram (F3) ¦ 频谱图视图（F3） ¦ Spektrogrammansicht (F3)
 Open a signal (Ctrl+O), drop a file here, or try Help ▸ Examples. ¦ Buka sinyal (Ctrl+O), lepas berkas di sini, atau coba Bantuan ▸ Contoh. ¦ 打开信号（Ctrl+O）、将文件拖放到此处，或试试“帮助 ▸ 示例”。 ¦ Ein Signal öffnen (Ctrl+O), eine Datei hierher ziehen oder Hilfe ▸ Beispiele ausprobieren.
 linked child window ¦ jendela anak tertaut ¦ 链接的子窗口 ¦ verknüpftes untergeordnetes Fenster
+parent {0} ¦ induk {0} ¦ 父窗口 {0} ¦ übergeordnet: {0}
+{0} linked child window ¦ {0} jendela anak tertaut ¦ {0} 个链接的子窗口 ¦ {0} verknüpftes untergeordnetes Fenster
+# put together at run time: the status bar adds the "s" for more than one window
+{0} linked child windows ¦ {0} jendela anak tertaut ¦ {0} 个链接的子窗口 ¦ {0} verknüpfte untergeordnete Fenster
+# status bar, continued
 ▶ playing ¦ ▶ memutar ¦ ▶ 正在播放 ¦ ▶ Wiedergabe
 ▶ stepping ¦ ▶ melangkah ¦ ▶ 正在步进 ¦ ▶ Schrittweise
 ● recording ¦ ● merekam ¦ ● 正在录制 ¦ ● Aufnahme

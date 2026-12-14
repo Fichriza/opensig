@@ -81,3 +81,13 @@ Dials ENERGY 1 / RHYTHM 1 / MOTION 1.
 - R-05, R-11, R-15, R-16, R-20, R-21, R-29 to R-31 PASS: plain labels.
 
 Result: PASS.
+
+## Follow-up: status bar
+
+- The status bar's "parent W1, W2" and "4 linked child windows" stayed English. Three pattern rows added
+  (main3.js); the plural one is marked as put together at run time.
+- The test that looks for every key in the code applied the last note of a file to all its rows, because it read the
+  notes in a filter and the rows in a later map. It reads both in one pass now. That uncovered one row of geometry2.js
+  (the SSI-COV line with "setup {0}, ") that the code also builds from pieces; it moved under the note.
+- Checked: 459 tests, 437 pass, 0 fail, 22 skipped. Browser pane: the parent, singular child and plural child pieces in
+  German, Indonesian and Chinese, back to English on switching. The rebuilt exe was started as a test copy.
