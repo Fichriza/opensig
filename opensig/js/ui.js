@@ -26,6 +26,7 @@
 
   /* ---------- Toasts ---------- */
   function toast(msg, kind) {
+    if (replay && kind !== 'err') return; // reading a series of files (fileSeries, below)
     const t = h('div', { class: 'toast ' + (kind || ''), role: kind === 'err' ? 'alert' : 'status' }, msg);
     $('#toasts').append(t);
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, kind === 'err' ? 5000 : 2800);
@@ -35,7 +36,20 @@
   /* ---------- Dialogs ---------- */
   // fields: {key,label,type:number|text|color|select|check|textarea|info|section|radio, options, value, step, min, max, show(v), hint, wide}
   // o.onChange(values, inputs) runs on every edit (live preview); it may set other inputs' values
+  // While a series of files is read one after another (mode tracking), fileSeries(true): a dialog with fields asks
+  // once, and later dialogs of the same title get the same answer at once (CSV settings, sample rate, raw format …);
+  // the openers' messages are not shown (errors still are). fileSeries.cancelled(): such a dialog was cancelled, so the
+  // series should stop rather than ask again for every file.
+  let replay = null, seriesCancelled = false;
+  const fileSeries = on => { replay = on ? new Map() : null; seriesCancelled = false; };
+  fileSeries.cancelled = () => seriesCancelled;
   function dialog(o) {
+    const key = replay && o.fields && o.fields.length && !o.control && o.ok !== false ? o.title : null;
+    if (key && replay.has(key)) return Promise.resolve(JSON.parse(JSON.stringify(replay.get(key))));
+    const shown = showDialog(o);
+    return key ? shown.then(v => { if (replay) { if (v) replay.set(key, v); else seriesCancelled = true; } return v; }) : shown;
+  }
+  function showDialog(o) {
     return new Promise(resolve => {
       const dlg = h('dialog', { class: 'dlg' + (o.side ? ' dlg-side' : ''), 'aria-label': o.title }); // side: docked right, page stays visible
       const form = h('form', { method: 'dialog' });
@@ -1506,7 +1520,7 @@
   }
 
   /* ---------- Boot ---------- */
-  const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, confirmBox, toast, windowMenu, popupMenu, axisDialog, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
+  const UI = { SHIFT_KEYS: { d: () => APP.toggleDark() }, dialog, fileSeries, confirmBox, toast, windowMenu, popupMenu, axisDialog, closeCtx, toggleTree, EXAMPLES, MENUS, openFile, guard, need, download, pickFiles, saveSignal, spectralFields, spectralValidate, cleanSpectral,
     h, safeName, baseName, wsFileName, TOOLBAR, TOOLBAR_SIDE, TB, I, findItem, refreshToolbar: () => refreshToolbar(), importCsvText, csvDialog, csvOptions, properties, calculatorDialog, integrateDialog, integrationFields, integrationCheck, integrationParams, MOTION_UNIT_OPTIONS, fftFilterDialog, iirFilterDialog, settingsDialog, HOSTED };
   root.UI = UI;
 

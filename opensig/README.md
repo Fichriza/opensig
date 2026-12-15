@@ -306,6 +306,19 @@ server has the user's reference.
     them in the Modes tab (Method column, Excel Info sheet with the settings). One setup at a time. On the bridge deck
     (`test/ssi.test.js`) it finds the four modes within 0.5 % and MAC > 0.99; over six 600 s records the mean damping
     is within 6 % of the true one, with less scatter than Enhanced FDD.
+  - Tracking tab (`js/tracking.js`, math in `js/trackmath.js`): the modes of the Modes tab followed over many records
+    by SSI-COV with the SSI-COV tab's settings. Records: whole segments of the channels' full data (length, step), or
+    a series of record files (Windows app: folder and pattern; browser and Mac: chosen files) read one at a time:
+    each file's signals take the place of the source windows of the channels (matched by title without the file
+    name, else by position), the analyses between recompute, and the windows get their own data back at the end;
+    dialogs of the openers (CSV settings, sample rate) are asked for the first file only (`UI.fileSeries`). Pairing:
+    |f − f_ref| / f_ref ≤ 10 % and MAC ≥ 0.8 on the record's channels, highest MAC first, each record mode once.
+    Optional environment channel (its mean per record, matched by clock time; with files, in the files too or a
+    separate log with clock time). Summary per mode (found, mean, SD,
+    range, damping, least-squares slope against the environment with r), a strip plot per mode over time or against
+    the environment, signal windows of the tracks (clock time), Copy and Excel; kept in the geometry's `track`
+    parameter. On the bridge deck at five temperatures every mode is found within 1 % and the slope within 20 %
+    (`test/track.test.js`).
   - ▶ Run: checks the finished model (nodes, channels on nodes, open windows, one sample rate), finds its modes (FDD
     peaks) and animates the first in a full-size view with one button per mode; ✎ Edit model returns to the editor.
   - Layout: a new window nearly fills the work area; the editor is 420 px wide by default and resizable by dragging

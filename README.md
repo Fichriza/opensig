@@ -76,6 +76,10 @@ Windows desktop app – the window and taskbar icon.*
   Enhanced FDD, MAC, roving tests measured in several setups, and Excel export of the results. The geometry can come
   from a MIDAS Civil / Civil NX model (.mct or .mcb), whole or by structure group. Static nodes (supports) hold still,
   and the nodes without a sensor move with the measured ones in a smooth curve.
+- **Tracking modes over time**: the Geometry window's Tracking tab runs SSI-COV on each segment of a long recording,
+  or on each file of a series of record files, and follows the identified modes from record to record. It gives each
+  mode's frequency and damping over time and, with a temperature channel, the change of frequency per °C; signal
+  windows, Copy and Excel export of the tracks.
 - **Deflection from acceleration** – the measured acceleration integrated twice to the deflection in mm, animated on
   the 3D model with the largest deflection of every channel (Signal tools ▸ Integrate… for single signals): in the
   frequency domain for vibration, or in the time domain for a vehicle crossing, keeping the slow deflection when the

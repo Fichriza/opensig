@@ -17,7 +17,8 @@
    SSI-COV tab: covariance-driven stochastic subspace identification in the FDD tab's frequency range, its
    stabilization diagram, the modes picked from it (automatically, or by clicking a column of stable poles), "Use as
    modes" for the Modes tab; "Identified mode shape" animates such a mode's own shape.
-   Math and file formats: geomath.js, femodes.js, ssi.js. */
+   Tracking tab (tracking.js): the modes of the Modes tab followed over many records by SSI-COV.
+   Math and file formats: geomath.js, femodes.js, ssi.js, trackmath.js. */
 (function (root) {
   'use strict';
   const { APP, UI, OPS, DSP } = root, GM = root.GEOMATH, FE = root.FEMODES, SSI = root.SSI;
@@ -54,7 +55,8 @@
   OPS.geometry = {
     label: () => 'Geometry', kind: 'display', input: 'visible', multi: true,
     // workspaces renumber windows: the DOF channels follow
-    remap: (op, map) => ({ type: op.type, params: Object.assign({}, op.params, { dofs: (op.params.dofs || []).map(d => Object.assign({}, d, { win: map(d.win) ?? d.win })) }) }),
+    remap: (op, map) => ({ type: op.type, params: Object.assign({}, op.params, { dofs: (op.params.dofs || []).map(d => Object.assign({}, d, { win: map(d.win) ?? d.win })) },
+      op.params.track && op.params.track.env ? { track: Object.assign({}, op.params.track, { env: Object.assign({}, op.params.track.env, { win: map(op.params.track.env.win) ?? op.params.track.env.win }) }) } : {}) }),
     compute(w, inputs) {
       const v = viewOf(w), p = P(w), byId = new Map(w.parents.map((id, i) => [id, inputs[i]]));
       v.chan = p.dofs.map(d => { const x = byId.get(d.win); return x && x.y ? x : null; });
@@ -550,7 +552,7 @@
     buildBar(w, v); wireView(w, v); buildTabs(w, v); refreshSide(w, v);
     new ResizeObserver(() => draw(w, v)).observe(v.root.querySelector('.geo-view'));
     // another interface language: the texts drawn on the canvases again
-    const relang = () => { draw(w, v); v.root.querySelectorAll('canvas.geo-stab').forEach(cv => plotStab(w, v, cv)); };
+    const relang = () => { draw(w, v); v.root.querySelectorAll('canvas.geo-stab').forEach(cv => plotStab(w, v, cv)); v.root.querySelectorAll('canvas.geo-track').forEach(cv => cv.redraw && cv.redraw()); };
     if (typeof window !== 'undefined') window.addEventListener('opensig-language', relang);
     w.onClose = () => { if (v.raf) cancelAnimationFrame(v.raf); v.raf = 0; if (typeof window !== 'undefined') window.removeEventListener('opensig-language', relang); };
     return v;
@@ -762,7 +764,7 @@
   }
 
   /* ---------- editor tabs ---------- */
-  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['static', 'Static'], ['fdd', 'FDD'], ['ssi', 'SSI-COV'], ['modes', 'Modes'], ['defl', 'Deflection']];
+  const TABS = [['nodes', 'Nodes'], ['lines', 'Lines'], ['surfaces', 'Surfaces'], ['dofs', 'DOFs'], ['static', 'Static'], ['fdd', 'FDD'], ['ssi', 'SSI-COV'], ['modes', 'Modes'], ['track', 'Tracking'], ['defl', 'Deflection']];
   function buildTabs(w, v) {
     const tabs = v.root.querySelector('.geo-tabs');
     tabs.replaceChildren(...TABS.map(([k, l]) => { const b = h('button', { class: 'geo-tab' + (v.tab === k ? ' on' : '') }, l); b.onclick = () => { v.tab = k; buildTabs(w, v); refreshSide(w, v); }; return b; }));
@@ -845,8 +847,11 @@
     else if (v.tab === 'fdd') fddPane(w, v);
     else if (v.tab === 'ssi') ssiPane(w, v);
     else if (v.tab === 'modes') modesPane(w, v);
+    else if (v.tab === 'track') root.GEO_TRACK.pane(w, v, geoApi());
     else if (v.tab === 'defl') deflPane(w, v);
   }
+  // what the Tracking tab (tracking.js) uses of this window
+  const geoApi = () => ({ P, btn, table, refreshSide, buildTabs, ssiGroup, ssiRefs, svRange, spectra, fmt, tr, round6, defaults });
   const nextId = p => p.nodes.reduce((m, n) => Math.max(m, n.id), 0) + 1;
   function freeNode(p) { const used = new Set(p.dofs.map(d => d.node)); const n = p.nodes.find(x => !used.has(x.id)); return n ? n.id : (p.nodes[0] ? p.nodes[0].id : null); }
   function renameNode(p, from, to) {
@@ -2000,7 +2005,7 @@
     if (v.running) return 'georun';
     if (v.tool !== 'select') return 'geodraw';
     const roving = v.setups && v.setups.length > 1; // several setups: the Roving Tests pages
-    return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', ssi: 'geossi', modes: roving ? 'rovresults' : 'geomodes', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
+    return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', ssi: 'geossi', modes: roving ? 'rovresults' : 'geomodes', track: 'geotrack', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
   root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, bridgeModelExample, openGeometry, helpTopic };
