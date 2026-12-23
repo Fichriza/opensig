@@ -548,9 +548,33 @@ ${SEE('geodefl', 'fftfilter')}`),
       T('conditioning', 'Removing DC, trends and peaks', ['DC offset', 'mean', 'trend', 'detrend', 'peaks', 'spikes', 'outliers', 'smoothing', 'moving average'], `
 <ul><li>${P('Signal tools', 'Remove DC offset')} subtracts the mean so the signal is centred on zero.</li>
 <li>${P('Signal tools', 'Remove linear trend')} subtracts the best-fitting straight line, removing slow drift.</li>
-<li>${P('Signal tools', 'Remove peaks…')} replaces spikes beyond a limit.</li>
+<li>${P('Signal tools', 'Remove peaks…')} replaces spikes beyond a limit. ${L('noise')} finds them by their surroundings instead, with gaps, clipping and drift.</li>
 <li>${P('Signal tools', 'Moving average smoothing…')} averages each point with its neighbours to reduce noise.</li>
 <li>${P('Signal tools', 'Scale / normalize…')} multiplies, offsets or normalises the values, for example to a peak of 1.</li></ul>`),
+      T('noise', 'Noise analysis and cleaning', ['noise', 'spikes', 'outliers', 'glitches', 'Hampel', 'clipping', 'overload', 'saturation', 'dropouts', 'gaps', 'missing values', 'flat line', 'dead channel', 'offset', 'drift', 'noise floor', 'signal-to-noise ratio', 'SNR', 'clean', 'denoise', 'despike', 'data quality'], `
+<p>${P('Signal tools', 'Noise analysis')} shows what in a time signal is not the measured quantity, and measures it. ${P('Signal tools', 'Noise analysis of several signals…')}, or "Noise analysis of the selected signals" in the ${L('control')}, puts all the channels of a test in one table. ${P('Help', 'Examples', 'Noisy records: spikes, clipping, dropouts and drift')} has one of each.</p>
+<h2>What it finds</h2>
+<ul><li><b>Spikes</b>: single samples, or bursts of up to 3, far from their neighbours, as a loose cable makes them. A longer burst is taken as an event (a truck, a hammer blow) and left alone.</li>
+<li><b>Clipping</b>: runs of 3 samples or more at the signal's largest or smallest value: the range of the sensor or the recorder was too small.</li>
+<li><b>Gaps</b>: missing values. <b>Flat stretches</b>: one value repeated for half a second or more (a stuck sensor), or 3 zeros or more in a row. Zeros count early because lost values often arrive as zeros: OpenSig reads an empty cell of a CSV file as 0.</li>
+<li><b>Offset</b>, <b>trend</b> (the change along a straight line) and <b>slow wander</b> (what is slower than 0.1 Hz). The <b>Drift</b> column has trend and wander in one figure, against the RMS of the signal.</li>
+<li><b>Noise floor</b>: the level of the broadband noise, and up to which frequency the signal stands out of it.</li></ul>
+<p>Click a signal in the table for its details, and a place found (or the plot) to see it in the signal's own window. <b>Settings…</b> changes the limits above. A slow signal recorded in coarse steps, such as a temperature, repeats its values all the time; the lengths for clipping and flat stretches then grow with the usual repeats.</p>
+<h2>Cleaning</h2>
+<p><b>Clean…</b> makes a cleaned window of every signal in the table, or of the one chosen. ${P('Signal tools', 'Clean signal (spikes, gaps, drift)…')} does it for the active window without the analysis. The original is not changed; a cleaned window follows it like a filter, and ${P('Edit', 'Properties…')} (Ctrl+P) changes its settings.</p>
+<ul><li>Spikes are replaced by the median of the samples around them, gaps and flat stretches by straight lines.</li>
+<li>Then, if you choose so, the offset, the offset and the trend, or everything slower than a cutoff is removed. The high-pass runs forward and backward, so it does not shift the signal in time. For strain, temperature or static deflection the level is part of the result: leave it.</li>
+<li>Clipped peaks stay as they are, because what was cut off cannot be known. Record again with a larger range.</li>
+<li>The broadband noise is reported, not removed: ambient vibration is broadband too, and would be reduced with it. A low-pass (${L('iirfilter', 'IIR filter')}) above the highest frequency of interest is the safe way.</li></ul>
+${NOTE('Look at the places found before you clean. A very short real event, such as a sharp impact recorded at a low sample rate, can look like a spike. A straight line across a long gap is not a measurement.')}
+<h2>How it is calculated</h2>
+<p>A sample ${M`y_i`} is a spike when it stands out twice by more than ${M`k`} = 6: from the median of the 7 samples around it, and from the straight line between the good samples beside it:</p>
+${EQ`\left|y_i-\mathrm{med}_i\right|>k\,\sigma_1,\qquad\left|y_i-\ell_i\right|>k\,\sigma_2`}
+<p>Both ${M`\sigma`} are robust: they come from the 90th percentile and the median of these distances in blocks of a second, and a block takes the largest value of itself and its two neighbours, so the arrival of a truck is no row of spikes. On ten channels of simulated bridge vibration of 600 s no spike was found; of 20 put in, with 8 to 27 times the RMS, all were.</p>
+<p>The noise floor is the median of the power spectral density (Hann window, up to 32 segments) between 60 and 80 % of the highest frequency, taken as white noise; above that many recorders filter the signal. For each octave band, "Above the floor" is</p>
+${EQ`10\,\log_{10}\frac{\sum G(f)\,\Delta f}{G_0\,B}`}
+<p>with the density ${M`G`}, the floor ${M`G_0`} and the width of the band ${M`B`}. If the signal reaches into those 60 to 80 %, the floor comes out too high: look at the spectrum. Spikes are repaired before the drift and the floor are measured.</p>
+${SEE('conditioning', 'wavelet', 'iirfilter')}`),
       T('hold', 'Peak and Min Hold', ['peak hold', 'min hold', 'maximum', 'envelope'], `
 <p>${P('Signal tools', 'Peak hold')} keeps, for every point, the highest value its parent has shown so far; ${P('Signal tools', 'Min hold')} the lowest. On a spectrum while a signal plays, peak hold shows the strongest level each frequency ever reached.</p>`),
       T('histogram', 'Probability distribution', ['histogram', 'distribution', 'probability'], `
@@ -1237,7 +1261,7 @@ ${MENU('Signal tools', 'Use custom tool')}`),
     averager: 'averager', octave: 'octave', filterbank: 'octave', srs: 'srs', overtime: 'overtime', calc: 'calculator', instrument: 'instruments',
     cepstrum: 'zerocross', zerocross: 'zerocross', wavedenoise: 'wavelet', tacho: 'tacho', cwt: 'cwt', align: 'align', report: 'ai', chart: 'customdisplays',
     script: 'scripts', scriptsource: 'scripts', scriptinst: 'scripts', scriptinstsource: 'scripts', scriptdisplay: 'customdisplays', tfftstats: 'timefft',
-    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video' };
+    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise' };
 
   // the keyboard table of the "Keyboard and mouse" topic
   const keys = [['F1', 'Help for the active window'], ['Ctrl+O / Ctrl+S', 'Open / save signal'], ['Ctrl+I / Ctrl+L', 'Save / load workspace (desktop: Ctrl+W loads)'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous workspace tab (desktop app)'],

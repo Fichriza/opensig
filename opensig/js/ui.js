@@ -800,6 +800,8 @@
       if (t === 'fftfilter') return fftFilterDialog(w);
       if (t === 'integrate') return integrateDialog(w);
       if (t === 'iirfilter') return iirFilterDialog(w);
+      if (t === 'denoise') return root.NOISE.cleanSettings(w);
+      if (t === 'noise') return root.NOISE.settings(w);
       if (t === 'spectrogram') {
         const p = w.op.params;
         const v = await dialog({ title: 'Spectrogram properties – ' + w.label, fields: [

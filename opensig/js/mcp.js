@@ -37,6 +37,7 @@
     octave: { fraction: '1, 3, 6, 9 or 12 (default 3)', weighting: 'null (default), "A" or "C"' },
     movavg: { len: 'samples (default 15)', weighting: 'Rectangle (default), Hann, Hamming, Triangle, Gaussian or Blackman' },
     peakhold: { min: 'false: peak hold (default), true: min hold' },
+    denoise: { spikes: 'true (default): replace spikes by the median around them', gaps: 'true (default): bridge missing values with straight lines', flat: 'true (default): bridge stuck values and runs of zeros too', drift: 'none (default), offset, trend or highpass', fc: 'Hz, the cutoff of highpass (default 0.1)', spikeLen: 'samples, the longest spike (default 3)', k: 'robust standard deviations a spike stands out by (default 6)' },
     instrument: 'give instrument (a name from instruments) and arg when the instrument lists one'
   };
 

@@ -462,6 +462,16 @@ server has the user's reference.
   and taskbar icon through the `setIcon` host call); with a dark mode – Window ▸ Dark mode (Ctrl+Shift+D), the
   moon button, or Application settings ▸ Dark mode: Off / On / Follow Windows. The desktop app darkens its Windows
   title bar too.
+- **Noise analysis** (`js/noise.js`, math in `js/noisemath.js`; Signal tools, Control Window): operation `noise` (display,
+  many parents) and `denoise` (a linked, cleaned signal). Spikes: distance from the moving median (2·L + 1 samples, L = 3)
+  and from the line between the good samples beside the run, each over 6 robust σ (90th percentile / 1.645 and
+  1.4826 × median, blocks of 1 s, the largest of three neighbouring blocks); runs longer than L are events. Clipping: 3
+  samples or more at the extreme, spikes left out; flat: 0.5 s and 10 samples, zeros from 3 samples (the CSV reader
+  gives 0 for an empty cell); both lengths grow with the ordinary runs of equal values (coarse steps). Drift: trend,
+  and a moving average of 1 / 0.1 Hz run twice. Noise floor: Welch PSD, median from 60 to 80 % of Nyquist, SNR per
+  octave band. Cleaning: median, straight lines, then none / offset / trend / zero-phase high-pass. No false spike in
+  10 clean channels of 600 s or in 130 truck-like bursts; 20 of 20 put in are found (`test/noise.test.js`). An hour
+  at 1 kHz takes about a second.
 - **Languages:** the interface in English, Indonesian, Simplified Chinese or German (Application settings ▸ Language;
   Automatic, the default, takes the first of them in the language list of Windows or the browser). The code writes
   its interface in English and `js/i18n.js` translates what the page shows: text nodes and the `title`, `aria-label`
