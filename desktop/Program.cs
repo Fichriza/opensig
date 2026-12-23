@@ -802,6 +802,7 @@ class MainForm : Form
                     Reply(id, true, true, null);
                     break;
                 }
+            case "printPdf": PrintPdf(S(m, "path"), id); break; // the page as it prints (the report, report.js), to a file
             case "beep": System.Media.SystemSounds.Exclamation.Play(); Reply(id, true, true, null); break;
             case "toolsFolder": // custom tools (.ost) listed under Signal tools > Use custom tool
                 {
@@ -999,6 +1000,19 @@ class MainForm : Form
     }
 
     // HTTPS proxy for AI providers (avoids browser CORS limits). Runs off the UI thread.
+    // The page's print layout (A4, margins from its @page rule) saved as PDF, without a print dialog
+    async void PrintPdf(string path, object id)
+    {
+        try
+        {
+            CoreWebView2PrintSettings s = web.CoreWebView2.Environment.CreatePrintSettings();
+            s.PageWidth = 210 / 25.4; s.PageHeight = 297 / 25.4; s.ShouldPrintBackgrounds = true; s.ShouldPrintHeaderAndFooter = false;
+            bool ok = await web.CoreWebView2.PrintToPdfAsync(path, s);
+            Reply(id, ok, ok, ok ? null : "The PDF could not be written. Is the file open in another program?");
+        }
+        catch (Exception ex) { Reply(id, false, null, ex.Message); }
+    }
+
     void HttpProxy(Dictionary<string, object> m, object id)
     {
         string url = S(m, "url"), method = S(m, "method").Length > 0 ? S(m, "method") : "POST", body = S(m, "body");

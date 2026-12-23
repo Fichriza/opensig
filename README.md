@@ -91,6 +91,9 @@ Windows desktop app – the window and taskbar icon.*
   spectrum, five methods (taut string, hinged or clamped beam, a multi-mode fit that finds EI, Zui et al. 1996), the
   bending and sag parameters and the ratio to the design tension, with every step of the calculation shown with the
   cable's numbers; it reuses the spectrum windows a signal already has.
+- **Report as Word or PDF**: the structure and its sensors, signal quality, modes and their shapes, modes over time
+  and cable tensions of the open windows in one A4 document with numbered tables and figures, in English,
+  Indonesian, Chinese or German (File ▸ Report as Word or PDF…).
 - **Workspaces** – every workspace in its own tab, saved with or without data and restored at the next start; custom
   tools, scripts, overlays and stacked views.
 - **Videos in step with signals** – open a video (MP4, WebM, MOV …) and its sound, or attach a camera's video to

@@ -164,6 +164,22 @@ ${MENU('Help', 'Examples')}
 <li>${P('Edit', 'Copy data to clipboard (ASCII / CSV)')} (${K('Ctrl', 'B')}) copies the visible values for a spreadsheet.</li>
 <li>${P('Edit', 'Copy picture to clipboard')}, ${P('Edit', 'Save picture as PNG…')} and, in the desktop app, Enhanced Metafile (EMF) save the graph as an image.</li></ul>
 ${SEE('workspaces', 'opening')}`),
+      T('report', 'Report as Word or PDF', ['report', 'Word', 'docx', 'PDF', 'print', 'document', 'export', 'deliverable', 'A4'], `
+<p>${P('File', 'Report as Word or PDF…')} puts the results of the open windows into one A4 document with numbered tables and figures. It takes what the windows show at that moment, so finish the analyses first. The windows themselves are not changed.</p>
+<h2>What goes in</h2>
+<ul><li>From a ${L('geometry', 'Geometry')} window: the <b>structure and its sensors</b>; the <b>modes</b> with frequencies, damping, the comparison with the model, the mode shapes, the singular values or the stabilization diagram and the MAC; and the <b>modes over time</b> of the Tracking tab.</li>
+<li>From a ${L('noise', 'Noise analysis')} window: the <b>signal quality</b>, a table of all its signals and a plot of the first 8 with faults.</li>
+<li>From all ${L('cable', 'Cable tension')} windows: one table of the <b>cable tensions</b>, then the spectrum and the modes of each cable.</li></ul>
+<p>Untick the parts you do not need. A part is offered only when its window is open in this workspace tab and has a result: the modes appear after they were identified, the modes over time after "Track modes…".</p>
+<p>The model and the mode shapes are drawn from the side you turned the Geometry window to. The figures have light colours in dark mode too, and about 300 dots per inch. If the modes come from one setup of several, or the setups fit together badly, the report says so.</p>
+<h2>The details and the language</h2>
+<p>Title, project, structure, location, date and remarks belong to the workspace: they are saved with it and offered again. "Prepared by" and "Organisation" are kept on this computer. A line left empty does not appear.</p>
+<p>The report can be in English, Indonesian, Chinese or German, whatever the language of the interface. The names of the channels and what you type stay as they are.</p>
+<h2>Word or PDF</h2>
+<ul><li><b>Word</b> (.docx) is for editing further: headings, captions and tables have styles, so the look can be changed in one place, and a list of figures or a table of contents can be added from the References tab.</li>
+<li><b>PDF</b> is saved directly by the Windows app. In a browser the print dialog opens: choose "Save as PDF" there. The Mac app makes Word files only.</li></ul>
+<p>Tables of more than 80 rows are cut, with a line that says so. The Excel files of the windows have all the rows.</p>
+${SEE('geometry', 'cable', 'noise', 'workspaces')}`),
       T('workspaces', 'Workspaces and their tabs', ['workspace', 'osw', 'tab', 'tabs', 'save session', 'restore', 'auto-save'], `
 <p>A workspace stores every window – sources, analyses, their settings, positions, cursors, picked values and graph styles – so you can continue later.</p>
 <ul><li>${P('File', 'Save workspace (with data)…')} (${K('Ctrl', 'I')}) stores the signal data in the file.</li>

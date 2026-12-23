@@ -138,6 +138,7 @@
   APP.serialize = withData => {
     const ws = origSerialize(withData);
     ws.description = S.description || '';
+    const tab = APP.tabs && APP.tabs.current(); if (tab && tab.report) ws.report = tab.report; // the project's details for the report (report.js)
     ws.filters = FILTERS.user;
     if (!withData) ws.windows.forEach(x => { const w = S.wins.get(x.id); if (w && w.source && w.source.path && !x.data) x.sourcePath = w.source.path; });
     return ws;
@@ -166,6 +167,7 @@
     if (ws.filters) { Object.assign(FILTERS.user, ws.filters); FILTERS.save(); }
     origLoad(ws);
     S.description = ws.description || '';
+    if (APP.tabs && APP.tabs.current()) APP.tabs.current().report = ws.report || null;
     if (wsPath) recent.add('workspaces', wsPath);
     if (S.description && !root.AUTOMATION_ACTIVE) dialog({ title: 'Workspace description', fields: [{ type: 'info', label: S.description }], ok: 'OK', cancel: 'Close' });
   }

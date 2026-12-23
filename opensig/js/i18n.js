@@ -139,9 +139,11 @@
     if (typeof window !== 'undefined' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('opensig-language', { detail: lang }));
     return lang;
   }
+  // fn() with the texts of t() in another language (the report's); the page itself stays as it is
+  function as(code, fn) { const now = lang; lang = resolve(code); try { return fn(); } finally { lang = now; } }
   const saved = () => { try { return (JSON.parse(localStorage.getItem('opensig.settings') || 'null') || {}).language || 'auto'; } catch (e) { return 'auto'; } };
 
-  root.I18N = { LANGS, table, t: s => translate(s), translate, has, set, lang: () => lang, resolve, saved, walk, count: () => ({ exact: exact.size, patterns: patterns.length }) };
+  root.I18N = { LANGS, table, t: s => translate(s), translate, as, has, set, lang: () => lang, resolve, saved, walk, count: () => ({ exact: exact.size, patterns: patterns.length }) };
   if (typeof document !== 'undefined') {
     const start = () => set(saved());
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

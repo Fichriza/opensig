@@ -472,6 +472,14 @@ server has the user's reference.
   octave band. Cleaning: median, straight lines, then none / offset / trend / zero-phase high-pass. No false spike in
   10 clean channels of 600 s or in 130 truck-like bursts; 20 of 20 put in are found (`test/noise.test.js`). An hour
   at 1 kHz takes about a second.
+- **Report as Word or PDF** (`js/report.js`, the writers in `js/reportdoc.js`; File menu): `REPORT.parts()` lists what the
+  open windows offer, `REPORT.build(details, parts)` makes a document of headings, paragraphs, tables and figures, and
+  `REPORTDOC.docx` / `REPORTDOC.html` write it as Word (OOXML parts in a zip, no library) or as the page to print. The
+  windows draw their own plots (`GEOMETRY.report`, `GEO_TRACK.drawTracks`, `CABLE.report`, `NOISE.report`) on a hidden
+  stage in light colours, 3 pixels per CSS pixel. PDF: `@media print` in `css/app.css` shows only the report; the
+  desktop app saves it with `PrintToPdfAsync` (host call `printPdf`), a browser opens its print dialog, the Mac app
+  has Word only. The texts come from `js/lang/report.js` in the report's language (`I18N.as(code, fn)`). The project's
+  details are saved in the workspace file (`report`), author, organisation, language and format in localStorage.
 - **Languages:** the interface in English, Indonesian, Simplified Chinese or German (Application settings ▸ Language;
   Automatic, the default, takes the first of them in the language list of Windows or the browser). The code writes
   its interface in English and `js/i18n.js` translates what the page shows: text nodes and the `title`, `aria-label`

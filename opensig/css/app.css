@@ -765,3 +765,35 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 :root[data-skin="glass"]:not([data-dark]) #wstabs { background: linear-gradient(#f5f9fd, #dde8f3); border-bottom-color: #8ea6c2; }
 :root[data-skin="glass"]:not([data-dark]) .ws-tab { background: linear-gradient(#f3f7fb, #dfe9f5); border-color: #8ea6c2; color: #1e395b; border-radius: 4px 4px 0 0; }
 :root[data-skin="glass"]:not([data-dark]) .ws-tab.on { background: #fff; border-bottom-color: #fff; color: #000; }
+
+/* the report (report.js): the stage its pictures are drawn on, and the page that only the printer sees */
+.rep-stage { position: fixed; left: -20000px; top: 0; pointer-events: none; }
+.rep-page { display: none; }
+@page { size: A4; margin: 22mm 22mm 24mm; background: #fff; @bottom-left { font: 8.5pt Calibri, Carlito, "Segoe UI", sans-serif; color: #5b6577; } @bottom-right { font: 8.5pt Calibri, Carlito, "Segoe UI", sans-serif; color: #5b6577; } }
+@media print {
+  html:has(.rep-printing), .rep-printing { height: auto !important; overflow: visible !important; background: #fff !important; color-scheme: light; }
+  .rep-printing > *:not(.rep-page) { display: none !important; }
+  .rep-printing > .rep-page { display: block; color: #1b2230; font: 10.5pt/1.4 Calibri, Carlito, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .rep-page h1, .rep-page h2, .rep-page h3 { break-after: avoid; margin: 0; line-height: 1.2; }
+  .rep-page .rep-title { font-size: 20pt; padding-bottom: 6pt; margin-bottom: 10pt; border-bottom: 1pt solid #1b2230; }
+  .rep-page h2 { font-size: 15pt; margin: 18pt 0 5pt; }
+  .rep-page h3 { font-size: 12pt; margin: 12pt 0 4pt; }
+  .rep-page p { margin: 0 0 6pt; orphans: 2; widows: 2; }
+  .rep-page .rep-note { font-size: 9pt; color: #5b6577; }
+  .rep-page ul { margin: 0 0 6pt; padding-left: 14pt; }
+  .rep-page .rep-meta { border-collapse: collapse; margin-bottom: 6pt; font-size: 10pt; }
+  .rep-page .rep-meta th { font-weight: 400; color: #5b6577; text-align: left; vertical-align: top; padding: 1.5pt 18pt 1.5pt 0; white-space: nowrap; }
+  .rep-page .rep-meta td { padding: 1.5pt 0; }
+  .rep-page .rep-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 9pt; line-height: 1.25; margin: 8pt 0 10pt; border-bottom: .75pt solid #1b2230; }
+  .rep-page .rep-table caption { text-align: left; padding-bottom: 3pt; break-after: avoid; }
+  .rep-page .rep-table thead th { text-align: left; vertical-align: bottom; border-top: .75pt solid #1b2230; border-bottom: .75pt solid #1b2230; padding: 2pt 3pt; }
+  .rep-page .rep-table td { padding: 2pt 3pt; border-top: .5pt solid #aeb6c2; overflow-wrap: anywhere; vertical-align: top; }
+  .rep-page .rep-table tbody tr:first-child td { border-top: 0; }
+  .rep-page .rep-table .r { text-align: right; }
+  .rep-page tr, .rep-page .rep-grid > div, .rep-page .rep-keep { break-inside: avoid; }
+  .rep-page figure { margin: 6pt 0 12pt; }
+  .rep-page .rep-grid { display: grid; gap: 4pt 8pt; }
+  .rep-page .rep-grid p { font-size: 9pt; margin: 0 0 3pt; }
+  .rep-page figure img { display: block; max-width: 100%; height: auto; }
+  .rep-page figcaption { font-size: 9pt; margin-top: 3pt; break-before: avoid; }
+}

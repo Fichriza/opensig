@@ -344,7 +344,7 @@
   };
   function draw(w, v) {
     if (S.wins.get(w.id) !== w) return;                         // closed, or in a hidden workspace tab
-    const p = P(w), cv = v.canvas, box = cv.parentElement, dpr = window.devicePixelRatio || 1;
+    const p = P(w), cv = v.canvas, box = cv.parentElement, dpr = v.dpr || window.devicePixelRatio || 1;
     const W = Math.max(50, box.clientWidth), H = Math.max(50, box.clientHeight);
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
     const ctx = v.ctx, th = S.theme, cs = getComputedStyle(v.root);
@@ -1154,7 +1154,7 @@
   // o: {hover: frequency under the mouse, band: [f0, f1] being selected}
   function plotSV(w, v, cv, o = {}) {
     if (!v.sv || !cv.isConnected) return;
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 260, H = cv.clientHeight || 210;
+    const dpr = v.dpr || window.devicePixelRatio || 1, W = cv.clientWidth || 260, H = cv.clientHeight || 210;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), ink = cs.getPropertyValue('--geo-ink').trim() || '#222', muted = cs.getPropertyValue('--geo-muted').trim() || '#888';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -1303,7 +1303,7 @@
   }
   function plotStab(w, v, cv, o = {}) {
     const res = v.ssiRes; if (!res || !cv.isConnected) return;
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 260;
+    const dpr = v.dpr || window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 260;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), ink = cs.getPropertyValue('--geo-ink').trim() || '#222', muted = cs.getPropertyValue('--geo-muted').trim() || '#888';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -1602,7 +1602,7 @@
   }
   function plotCorr(v, cv, c) {
     if (!cv.isConnected) return;
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 170;
+    const dpr = v.dpr || window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 170;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), ink = cs.getPropertyValue('--geo-ink').trim() || '#222', muted = cs.getPropertyValue('--geo-muted').trim() || '#888';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -2008,5 +2008,43 @@
     return { lines: 'geomodel', surfaces: 'geomodel', static: 'geostatic', dofs: roving ? 'rovassign' : 'geodofs', fdd: roving ? 'rovcombine' : 'geoanim', ssi: 'geossi', modes: roving ? 'rovresults' : 'geomodes', track: 'geotrack', defl: 'geodefl' }[v.tab] || (P(w).nodes.length ? 'geomodel' : 'geometry');
   }
 
-  root.GEOMETRY = { newGeometry, bridgeExample, bridgeRovingExample, bridgeModelExample, openGeometry, helpTopic };
+  /* ---------- for the report (report.js) ---------- */
+  // Draws with the window's own functions on another stage: st = {root (its colours), canvas, dpr}. The window's state
+  // (canvas, animation, view, tool) is put back, so a running animation goes on.
+  function onStage(w, v, st, set, run) {
+    const p = P(w), keepV = {}, keepP = { anim: p.anim, view: p.view, show: p.show };
+    for (const k of ['canvas', 'ctx', 'root', 'infoEl', 'dpr', 'pr', 'screen', 'tool', 'sel', 'lineFrom', 'surfPick', 'mouse', 'lockB', 'shapeAnim', 'shape', 'shapeKey', 'theta', 'svMap', 'stabMap', 'recording']) keepV[k] = v[k];
+    try {
+      Object.assign(v, { canvas: st.canvas, ctx: st.canvas.getContext('2d'), root: st.root, infoEl: {}, dpr: st.dpr, tool: 'select', sel: null, lineFrom: null, surfPick: [], mouse: null, lockB: null, recording: false });
+      p.anim = Object.assign({}, p.anim, { mode: 'off' }); p.view = Object.assign({}, p.view); p.show = Object.assign({}, p.show); set(p); run();
+    } finally { Object.assign(v, keepV); Object.assign(p, keepP); }
+  }
+  // the 3D view as the user turned it, filling the picture; k: an identified mode (null: the model with its sensors)
+  function drawModel(w, v, st, k) {
+    onStage(w, v, st, p => {
+      const W = st.canvas.clientWidth, H = st.canvas.clientHeight, m = k == null ? 34 : 0.13 * H;
+      Object.assign(p.view, { zoom: 1, panX: 0, panY: 0 });
+      const pr = projector(p, W, H, bounds(p.nodes)), q = p.nodes.map(n => pr.at(n.x, n.y, n.z)), x = q.map(a => a.sx), y = q.map(a => a.sy);
+      const x0 = Math.min(...x), x1 = Math.max(...x), y0 = Math.min(...y), y1 = Math.max(...y), z = Math.min((W - 2 * m) / Math.max(1, x1 - x0), (H - 2 * m) / Math.max(1, y1 - y0));
+      Object.assign(p.view, { zoom: z, panX: (W / 2 - (x0 + x1) / 2) * z, panY: (H / 2 - (y0 + y1) / 2) * z });
+      if (k == null) Object.assign(p.show, { arrows: true, labels: p.nodes.length <= 80, legend: false });
+      else {
+        const s = p.modes[k].shape; v.shapeAnim = { re: s.re, im: s.im, f: p.modes[k].f, label: '' }; v.shape = null; v.shapeKey = null; v.theta = 0;
+        Object.assign(p.anim, { mode: 'shape', style: 'dwell', scale: 1 / z }); Object.assign(p.show, { arrows: false, labels: false, legend: false, undeformed: true });
+      }
+    }, () => draw(w, v));
+  }
+  // everything a report says about a Geometry window
+  function report(w) {
+    const p = P(w), v = viewOf(w), chan = (v.chan || []).filter(Boolean);
+    try { spectra(w, v); } catch (e) { /* no spectra: no FDD picture */ }
+    return { p, title: w.title, setups: v.setups && v.setups.length ? v.setups : [1], fs: v.fs, seconds: v.len && v.fs ? v.len / v.fs : 0, t0abs: chan.map(c => c.t0abs).find(t => t != null) ?? null,
+      sensors: p.dofs.map(d => { const x = S.wins.get(d.win), n = p.nodes.find(q => q.id === d.node); return { name: x ? x.title : 'W' + d.win, node: n ? (n.name ? `${n.id} ${n.name}` : String(n.id)) : '', dir: d.dir || '', ref: !!d.ref, setup: setupOf(d) }; }),
+      model: p.fe && p.fe.modes.length && p.modes.length ? Object.assign(compareFe(p), { modes: p.fe.modes, name: p.fe.name }) : null,
+      mac: () => GM.macMatrix(p.modes.map(m => ({ re: Float64Array.from(m.shape.re), im: Float64Array.from(m.shape.im) }))),
+      drawModel: p.nodes.length ? st => drawModel(w, v, st, null) : null, drawMode: p.nodes.length && v.chan ? (st, k) => drawModel(w, v, st, k) : null,
+      drawFdd: v.sv ? st => onStage(w, v, st, () => {}, () => plotSV(w, v, st.canvas)) : null, drawStab: v.ssiRes ? st => onStage(w, v, st, () => {}, () => plotStab(w, v, st.canvas)) : null };
+  }
+
+  root.GEOMETRY = { report, newGeometry, bridgeExample, bridgeRovingExample, bridgeModelExample, openGeometry, helpTopic };
 })(window);

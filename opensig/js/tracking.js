@@ -14,7 +14,7 @@
   // the modes' colours: at least 3:1 against the window's background, light or dark (the labels are in the text colour)
   const LIGHT = ['#c00', '#06c', '#1e8f1e', '#a0a', '#c06a00', '#088', '#666', '#8a7400'];
   const DARK = ['#ff6b6b', '#5aa9ff', '#5cd65c', '#e07ce0', '#ffa64d', '#3cc8c8', '#aaa', '#e0c000'];
-  const colours = v => v.root && v.root.closest('[data-dark]') ? DARK : LIGHT;
+  const colours = v => !v.light && v.root && v.root.closest('[data-dark]') ? DARK : LIGHT; // v.light: the report's page
   const swatch = col => h('span', { 'aria-hidden': 'true', style: `display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:${col}` });
   const MAX_RECORDS = 5000;
   const fmt = v => isFinite(v) ? String(+(+v).toPrecision(6)) : '';
@@ -342,7 +342,7 @@
   // a strip per mode: its frequency (up) over the records' start times, or against the environment channel (across)
   function plot(cv, t, modes, byEnv, v, G, hover) {
     if (!cv.isConnected) return;
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 210;
+    const dpr = v.dpr || window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 210;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), ink = cs.getPropertyValue('--geo-ink').trim() || '#222', muted = cs.getPropertyValue('--geo-muted').trim() || '#888';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -486,5 +486,8 @@
     download(UI.safeName(w.title) + ' tracking.xlsx', root.FORMATS.xlsx(book));
   }
 
-  root.GEO_TRACK = { pane };
+  // for the report (report.js): the strips of all modes on its stage, over time or against the environment channel
+  const drawTracks = (t, st, byEnv, tr) => plot(st.canvas, t, t.refs.map((_, i) => i), byEnv, { root: st.root, dpr: st.dpr, light: true }, { tr });
+
+  root.GEO_TRACK = { pane, drawTracks, startOf, clock };
 })(window);

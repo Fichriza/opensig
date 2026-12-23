@@ -1474,7 +1474,7 @@
     const made = saved.tabs.map((s, i) => {
       const t = i === 0 && !S.wins.size ? curTab : addTab();
       t.name = s.name || t.name; selectTab(t);
-      root.APP.loadWorkspace(s.ws); S.description = s.ws.description || '';
+      root.APP.loadWorkspace(s.ws); S.description = s.ws.description || ''; t.report = s.ws.report || null;
       return t;
     });
     selectTab(made[saved.active] || made[0]);

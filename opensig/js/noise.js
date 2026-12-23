@@ -165,10 +165,10 @@
   /* ---------- plots ---------- */
   const LIGHT = { trace: '#06c', spike: '#c00', clip: '#a85a00', band: 'rgba(110,120,135,.28)' }, DARK = { trace: '#5aa9ff', spike: '#ff6b6b', clip: '#ffa64d', band: 'rgba(160,170,185,.28)' };
   function frame(cv) { // the canvas at its size, with the window's colours
-    const dpr = root.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!cv.isConnected || W < 40) return null;
+    const dpr = cv.dpr || root.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!cv.isConnected || W < 40) return null;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const x = cv.getContext('2d'), cs = getComputedStyle(cv); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.font = '10px sans-serif';
-    return { x, W, H, ink: cs.getPropertyValue('--geo-ink').trim() || '#222', muted: cs.getPropertyValue('--geo-muted').trim() || '#888', col: cv.closest('[data-dark]') ? DARK : LIGHT };
+    return { x, W, H, ink: cs.getPropertyValue('--geo-ink').trim() || '#222', muted: cs.getPropertyValue('--geo-muted').trim() || '#888', col: !cv.light && cv.closest('[data-dark]') ? DARK : LIGHT }; // cv.light: the report's page
   }
   const step = span => { const r = span / 6, p = 10 ** Math.floor(Math.log10(r || 1)), m = r / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p; };
   function canvas(label, height, draw, click) {
@@ -336,5 +336,13 @@
   const EXAMPLE = 'Noisy records: spikes, clipping, dropouts and drift', ex = UI.findItem('Help', 'Examples');
   UI.EXAMPLES[EXAMPLE] = example; if (ex && ex.sub) ex.sub.push({ label: EXAMPLE, run: example });
 
-  root.NOISE = { open, example, settings, cleanSettings };
+  // for the report (report.js): the signals of an analysis window with what was found, and their plots on its stage
+  function report(w) {
+    const v = viewOf(w), o = settingsOf(P(w));
+    const cs = w.parents.map(id => S.wins.get(id)).filter(Boolean).map(win => { const c = v.chans.find(x => x.win === win && x.d === win.data); return c || { win, d: win.data, r: isTime(win) ? resultOf(win.data, o) : null, err: 'Not a uniformly sampled time signal' }; });
+    return { head: HEAD.map(x => x[0]), signals: cs.map(c => ({ name: c.win.title, cells: cells(c), err: c.err, places: c.r && !c.r.empty ? places(c).map(e => ({ kind: KIND[e.kind], at: at(c, e.i), n: e.n, seconds: e.n / c.r.fs, size: e.size })) : [],
+      draw: c.r && !c.r.empty && !c.r.constant ? (st, spectrum) => { Object.assign(st.canvas, { dpr: st.dpr, light: true }); const f = frame(st.canvas), env = c.env; if (!f || spectrum && !c.r.floor) return; if (spectrum) drawSpectrum(f, c); else { drawTime(f, c); c.env = env; } } : null, spectrum: !!(c.r && c.r.floor) })) };
+  }
+
+  root.NOISE = { report, open, example, settings, cleanSettings };
 })(window);

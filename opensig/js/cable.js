@@ -407,7 +407,7 @@
   }
   const ticks = (a, b, n) => { const raw = (b - a) / n, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].map(k => k * mag).find(s => s >= raw) || raw, out = []; for (let t = Math.ceil(a / st) * st; t <= b + 1e-9 * st; t += st) out.push(+t.toPrecision(12)); return out; };
   function draw(w, v) {
-    const cv = v.canvas, dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    const cv = v.canvas, dpr = v.dpr || window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d'), cs = getComputedStyle(v.root), col = k => cs.getPropertyValue(k).trim();
@@ -602,5 +602,14 @@
     return out;
   };
 
-  root.CABLE = { newCable, stayExample, hangerExample, analyse, PEAKS };
+  // for the report (report.js): the data and the result of a cable window, and its spectrum on another stage
+  function report(w) {
+    const v = viewOf(w), r = v.res;
+    return { p: P(w), r: r && !r.needPeaks ? r : null, err: v.err, method: r && r.methods ? METHODS.find(x => x[0] === r.key)[1] : null, draw(st) {
+      const keep = { canvas: v.canvas, root: v.root, dpr: v.dpr, mouse: v.mouse, info: v.info };
+      try { Object.assign(v, { canvas: st.canvas, root: st.root, dpr: st.dpr, mouse: null, info: null }); draw(w, v); } finally { Object.assign(v, keep); }
+    } };
+  }
+
+  root.CABLE = { report, newCable, stayExample, hangerExample, analyse, PEAKS };
 })(window);

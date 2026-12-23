@@ -84,7 +84,7 @@ function pattern(t) {
 const htmlTexts = s => s.split(/<[^>]*>/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
 
 // files whose texts are not interface texts: math, file formats, the Help manual (stays English), the MCP tools
-const SKIP = new Set(['helpdata.js', 'texmath.js', 'dsp.js', 'expr.js', 'formats.js', 'geomath.js', 'femodes.js', 'cablemath.js', 'ssi.js', 'trackmath.js', 'noisemath.js', 'mcpcore.js', 'io.js', 'version.js', 'logos.js', 'ops.js', 'ops2.js', 'i18n.js']);
+const SKIP = new Set(['helpdata.js', 'texmath.js', 'dsp.js', 'expr.js', 'formats.js', 'geomath.js', 'femodes.js', 'cablemath.js', 'ssi.js', 'trackmath.js', 'noisemath.js', 'mcpcore.js', 'reportdoc.js', 'io.js', 'version.js', 'logos.js', 'ops.js', 'ops2.js', 'i18n.js']);
 function extract(root) {
   const js = path.join(root, 'js'), found = new Map(); // text → [files]
   const add = (s, f) => { if (!found.has(s)) found.set(s, []); if (!found.get(s).includes(f)) found.get(s).push(f); };
