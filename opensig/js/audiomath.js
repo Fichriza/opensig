@@ -73,6 +73,20 @@
     };
   }
 
+  /* the loudness of one or two channels over time (loudness.js); 1 is full scale. {integrated, momentary, shortTerm,
+     range, now: {momentary, shortTerm}, peak (dBTP), over: {momentary, shortTerm} (LUFS for every 0.1 s, NaN until there is
+     enough before it), step} */
+  function meter(chans, fs, full = 1) {
+    const K = kWeighting(fs), step = Math.round(fs / 10), n = Math.min(...chans.map(y => y.length)), count = Math.floor(n / step), sums = new Float64Array(count), tp = truePeak(fs), k0 = 1 / full, part = new Float64Array(65536);
+    for (const y of chans) {
+      const push = tp.channel(); for (let a = 0; a < n; a += part.length) { const m = Math.min(part.length, n - a); for (let i = 0; i < m; i++) { const v = y[a + i]; part[i] = v === v ? v * k0 : 0; } push(part, m); }
+      push(new Float64Array(48), 48); // the filters' delay: the peak of the last samples too
+      let a1 = 0, a2 = 0, b1 = 0, b2 = 0; const [p, q] = K; for (let k = 0, i = 0; k < count; k++) { let s = 0; for (const end = i + step; i < end; i++) { const u = y[i], x = u === u ? u * k0 : 0, v = p[0] * x + a1; a1 = p[1] * x - p[3] * v + a2; a2 = p[2] * x - p[4] * v; const o = q[0] * v + b1; b1 = q[1] * v - q[3] * o + b2; b2 = q[2] * v - q[4] * o; s += o * o; } sums[k] += s / step; }
+    }
+    const over = m => { const out = new Float64Array(count).fill(NaN); let s = 0; for (let k = 0; k < count; k++) { s += sums[k]; if (k >= m) s -= sums[k - m]; if (k >= m - 1) out[k] = lufs(Math.max(0, s) / m); } return out; }, o = { momentary: over(4), shortTerm: over(30) }, last = a => count && Number.isFinite(a[count - 1]) ? a[count - 1] : null;
+    return Object.assign(loudness(Array.from(sums)), { now: { momentary: last(o.momentary), shortTerm: last(o.shortTerm) }, peak: tp.peak > 0 ? 20 * Math.log10(tp.peak) : null, over: o, step: step / fs });
+  }
+
   const ROWS = 256, COLS = 1600; // the spectrogram: rows from 0 Hz to half the sample rate, at most this many columns
   function spectra(fs, total) {
     const N = fs < 64000 ? 4096 : fs < 128000 ? 8192 : 16384, hop = Math.max(N, Math.ceil((total || 0) / COLS)), per = N / 2 / ROWS, win = Float64Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
@@ -266,6 +280,6 @@
   // samples that are in memory, in blocks
   function* pieces(ch, n = ch[0].length, size = 8192) { for (let a = 0; a < n; a += size) { const b = Math.min(n, a + size); yield { ch: ch.map(c => c.subarray(a, b)), n: b - a }; } }
 
-  const AUDIOMATH = { kWeighting, loudness, truePeak, clipFinder, cutoff, shelf, roundingNoise, analyse, checks, sniff, mp4Codec, wav, wavBlocks, toWav, exampleFiles, pieces, LOSSLESS, ROWS };
+  const AUDIOMATH = { kWeighting, loudness, meter, truePeak, clipFinder, cutoff, shelf, roundingNoise, analyse, checks, sniff, mp4Codec, wav, wavBlocks, toWav, exampleFiles, pieces, LOSSLESS, ROWS };
   if (typeof module !== 'undefined' && module.exports) module.exports = AUDIOMATH; else root.AUDIOMATH = AUDIOMATH;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -82,6 +82,10 @@ Windows desktop app – the window and taskbar icon.*
   windows, Copy and Excel export of the tracks.
 - **Audio analyzer**: checks FLAC, WAV, MP3 and other audio files, one by one or a whole folder: made from a lossy file or
   not, bits really used, damage (FLAC checksums), loudness (LUFS), true peak, dynamic range and clipping.
+- **Room acoustics**: reverberation time (T20, T30, EDT), clarity and speech transmission index of a room, from recorded
+  claps or balloons or from a sweep that OpenSig plays and records.
+- **Loudness meter**: momentary, short-term and integrated loudness (LUFS) and true peak of a recording or the live input,
+  against the targets of Spotify, Apple Podcasts, EBU R 128 and ATSC A/85, and a copy brought to that target.
 - **Noise analysis and cleaning**: finds spikes, clipping, gaps, stuck values, offset and drift in one or many
   signals, and measures the noise floor per frequency band. Clean… repairs them in linked windows; the recorded
   signals stay as they are.

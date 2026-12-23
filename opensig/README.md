@@ -471,6 +471,15 @@ server has the user's reference.
   in slices of 40 ms on the page. Tests: `test/audio.test.js`, with a
   FLAC writer of their own, `test/loudness.test.js` and
   `test/loudnessrange.test.js`.
+- **Room acoustics** (`js/room.js`, math in `js/roommath.js`; Signal tools, Control Window): operation `room` (display, many
+  parents; with `how: 'sweep'` the first parent is the sweep that was played). Every bang of a recording (15 dB above the
+  0.12 s before it) or the impulse response of a sweep, by deconvolution: EDT, T20, T30, C50, C80, D50 per octave or third,
+  STI, the mean and spread of all. Butterworth band-pass of order 3 (class 1 of IEC 61260) run backwards in time, noise
+  after Lundeby taken off, Schroeder integration with the missing end added; T20 needs 35 dB, T30 45 dB above the noise.
+  `ROOM.measure` plays a sweep and records it. Tests: `test/room.test.js`, against decays with a known time.
+- **Loudness meter** (`js/loudness.js`, `AUDIOMATH.meter`; Signal tools, Control Window): operation `loudness` (display, one
+  or two parents): momentary, short-term and integrated loudness, range and true peak over time, also of a recording in
+  progress, against a target; a copy at that target is a `scale` operation. Tests: `test/loudness.test.js`.
 - **Noise analysis** (`js/noise.js`, math in `js/noisemath.js`; Signal tools, Control Window): operation `noise` (display,
   many parents) and `denoise` (a linked, cleaned signal). Spikes: distance from the moving median (2·L + 1 samples, L = 3)
   and from the line between the good samples beside the run, each over 6 robust σ (90th percentile / 1.645 and

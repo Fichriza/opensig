@@ -646,6 +646,16 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .aud-at { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .aud-tags { margin: 8px 0; } .aud-tags summary { cursor: pointer; font-weight: 600; }
 .aud-tags td { overflow-wrap: anywhere; }
+/* room acoustics (js/room.js) */
+.room .noi-left { flex: 1.1 1 480px; } /* the table per band without scrolling */
+.room .noi-right { flex-basis: 360px; }
+.room .aud-list { margin: 10px 0; }
+.room-val b { font-size: 13px; }
+.room-bangs, .room-bands { width: auto; }
+.room-bangs .room-use { text-align: center; padding: 0 7px; }
+.room-bangs td:nth-child(2), .room-bangs th:nth-child(2) { text-align: left; }
+.room-bands { margin-top: 10px; }
+.room-bands th, .room-bands td { min-width: 62px; }
 .geo-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-bottom: 6px; }
 .geo-hint { color: var(--geo-muted); font-size: 11px; margin: 4px 0; }
 .geo-check { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; cursor: pointer; }

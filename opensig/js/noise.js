@@ -181,7 +181,7 @@
   const L = 46, R = 8;
   const mark = (style, text) => h('span', {}, h('i', { 'aria-hidden': 'true', style }), text);
   function plots(v, c) {
-    const col = v.root.closest('[data-dark]') ? DARK : LIGHT, bands = c.r.floor ? c.r.floor.bands : [];
+    const col = APP.isDark() ? DARK : LIGHT, bands = c.r.floor ? c.r.floor.bands : [];
     const time = canvas('The signal over time with the places found', 150, f => drawTime(f, c), (px, W) => { const q = (px - L) / (W - L - R); if (q >= 0 && q <= 1) show(c, Math.round(q * c.r.n), 0); });
     time.title = 'Click to see this moment in the signal\'s own window';
     return [time, h('p', { class: 'noi-legend' }, mark(`background:${col.spike};clip-path:polygon(0 0,100% 0,50% 100%)`, 'spike'), mark(`background:${col.clip};height:4px`, 'clipping'), mark(`background:${col.band}`, 'gap or flat stretch')),
@@ -344,5 +344,5 @@
       draw: c.r && !c.r.empty && !c.r.constant ? (st, spectrum) => { Object.assign(st.canvas, { dpr: st.dpr, light: true }); const f = frame(st.canvas), env = c.env; if (!f || spectrum && !c.r.floor) return; if (spectrum) drawSpectrum(f, c); else { drawTime(f, c); c.env = env; } } : null, spectrum: !!(c.r && c.r.floor) })) };
   }
 
-  root.NOISE = { report, open, example, settings, cleanSettings };
+  root.NOISE = { report, open, example, settings, cleanSettings, kit: { fmt, btn, act, frame, canvas, step, mark, isTime, plural } }; // kit: for the windows made like this one (room.js, loudness.js)
 })(window);

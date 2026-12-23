@@ -586,6 +586,40 @@ ${NOTE('A cutoff is strong evidence, not proof: old recordings, microphones and 
 <p><b>Open as signals</b> opens the chosen file in signal windows for all other tools. <b>Copy</b> and <b>Excel…</b> give the table; the workbook also has every finding and the first 200 places of clipping per file. The results are saved with the workspace, the spectrograms and the files are not.</p>
 <h2>How the cutoff is found</h2>
 <p>The spectrum of the loud passages (within 40 dB of the loudest) is divided into 256 bands, and each takes the level it exceeds in 10 % of them. An edge is a place from 9.5 kHz up where the 0.9 kHz below lie 18 dB or more above the 0.9 kHz beyond, with next to nothing there and nothing coming back higher up. In tests with music-like sound encoded by Windows, MP3 and AAC of 128 kbit/s and AAC of 192 kbit/s were found by the edge, and MP3 of 192 and 320 kbit/s by the moments without sound above 16 kHz. None of the 70 sounds that come with Windows was called lossy.</p>`),
+      T('loudness', 'Loudness meter', ['loudness', 'LUFS', 'LKFS', 'LU', 'EBU R 128', 'R128', 'BS.1770', 'ATSC A/85', 'true peak', 'dBTP', 'loudness range', 'LRA', 'momentary', 'short-term', 'integrated', 'streaming', 'podcast', 'broadcast', 'normalize', 'volume', 'music'], `
+<p>${P('Signal tools', 'Loudness meter (LUFS, true peak)')} measures how loud a recording is heard, the way broadcast and streaming services do. Select a time signal first. When it is one of the two channels of an opened file, the other one is taken along. The meter follows its signals, so it also works on a recording in progress.</p>
+<h2>The values</h2>
+<ul><li><b>Integrated</b>: the loudness of the whole recording, with the quiet passages left out. This is the value the targets are about.</li>
+<li><b>Short-term</b> and <b>momentary</b>: the loudness of 3 s and of 0.4 s. During a recording the value now is shown with the highest so far, otherwise the highest.</li>
+<li><b>Loudness range</b>: from the quiet to the loud passages, in LU (1 LU is 1 dB).</li>
+<li><b>True peak</b>: the highest value of the sound itself, which can lie between two samples.</li></ul>
+<h2>The targets</h2>
+<table><tr><th>Target</th><th>Loudness</th><th>Highest true peak</th></tr>
+<tr><td>Spotify</td><td>-14 LUFS</td><td>-1 dBTP</td></tr><tr><td>Apple Podcasts</td><td>-16 LUFS</td><td>-1 dBTP</td></tr>
+<tr><td>TV and radio, EBU R 128</td><td>-23 LUFS</td><td>-1 dBTP</td></tr><tr><td>TV, ATSC A/85</td><td>-24 LUFS (LKFS)</td><td>-2 dBTP</td></tr></table>
+<p>These are the values the services and standards published in December 2026; check them again before you deliver.</p>
+<p><b>Bring to target…</b> makes a linked copy of the signal at the loudness of the target. It changes the volume only. When the peak would go over its limit, you choose between the loudness of the target and the loudest that the limit allows; OpenSig has no limiter.</p>
+${NOTE('The meter takes 1 as full scale, as in opened audio files and the live input. When a signal goes far beyond, it takes 32768 (16 bits) or the next size, and says so; <b>Settings…</b> changes it. A single channel is measured as one channel: played on two loudspeakers it is 3 LU louder.')}
+<p>Method: ITU-R BS.1770 and EBU R 128, with the same calculation as the ${L('audio')}, which was checked with the test signals of EBU Tech 3341 and 3342.</p>
+${SEE('audio', 'acquisition', 'room')}`),
+      T('room', 'Room acoustics', ['room', 'acoustics', 'reverberation', 'reverberation time', 'RT60', 'T20', 'T30', 'EDT', 'clarity', 'C50', 'C80', 'D50', 'STI', 'speech intelligibility', 'speech transmission index', 'impulse response', 'echo', 'hall', 'clap', 'balloon', 'sweep', 'Schroeder', 'ISO 3382', 'absorption', 'Sabine'], `
+<p>${P('Signal tools', 'Room acoustics (reverberation, speech)…')} works out how long a room reverberates and how clear speech and music are in it. ${P('Help', 'Examples', 'Hall: reverberation time from three claps')} has a recording to try.</p>
+<h2>Measuring</h2>
+<ul><li><b>Bangs</b>: record claps, balloons or a starting pistol, one after the other, and let each fade away completely. The window finds every bang by itself.</li>
+<li><b>A sweep</b>, a tone rising from 50 Hz to 16 kHz: it reaches further above the noise, above all at low frequencies. OpenSig can play it over a loudspeaker and record it with the microphone in one go, or you choose the recording and the sweep that was played. A sweep for another player can be made with the ${L('generator')} (logarithmic) and saved as WAV; leave a few seconds of recording after its end.</li></ul>
+<p>Switch off ventilation and machines, do not overload the recorder, and record at several places. <b>Add recordings…</b> takes them into the same window, or select the windows in the ${L('control')} and choose <b>Room acoustics of the selected signals</b>. The first row of the table is the mean; untick a bang to leave it out.</p>
+<h2>The values</h2>
+<ul><li><b>T20, T30</b>: the reverberation time, in which the sound falls by 60 dB, taken from the decay between -5 and -25 or -35 dB. The value at the top is the mean of 500 and 1000 Hz.</li>
+<li><b>EDT</b>: the same from the first 10 dB; it says how reverberant the room sounds.</li>
+<li><b>C50, C80</b>: early sound against late sound in dB, with the limit at 50 ms for speech and 80 ms for music. <b>D50</b> is the share of the first 50 ms.</li>
+<li><b>STI</b>: the speech transmission index, from 0 to 1: bad below 0.3, poor to 0.45, fair to 0.6, good to 0.75, then excellent. It is calculated from the decay alone. Noise in the room, which makes speech harder to follow, is not in it.</li>
+<li><b>Range</b>: from the peak down to the noise. EDT and clarity need 20 dB, T20 35 dB and T30 45 dB; with less there is a dash instead of a value.</li></ul>
+<p>With the volume of the room (<b>Settings…</b>) the window adds the absorption area after Sabine and the frequency below which single modes rule and a reverberation time says less. <b>Settings…</b> also changes from octaves to third octaves.</p>
+<p><b>Open as signal</b> opens the impulse response. In the ${L('calculator')}, <code>conv(W1, W2)</code> of a dry recording and this response, at the same sample rate, lets you hear the recording in the room.</p>
+<h2>How it is calculated</h2>
+<p>Each band is filtered backwards in time, so that the ringing of the filter does not lengthen the decay (Butterworth filters of order 3, class 1 of IEC 61260). The noise is estimated by the method of Lundeby and taken off. The energy is summed from the end to the beginning (Schroeder), from where the decay meets the noise, and the part beyond is added as if the decay went on. The times are straight lines through this curve, after ISO 3382. A sweep is turned into an impulse response by deconvolution.</p>
+<p>In tests with calculated decays of 0.3 to 1.5 s the mean of 24 T30 values was within 4 % of the true time in every octave from 63 to 8000 Hz. A single bang scatters more, above all at low frequencies. The values were not compared with another program or with a measurement by a laboratory.</p>
+${SEE('loudness', 'octave', 'acquisition')}`),
       T('noise', 'Noise analysis and cleaning', ['noise', 'spikes', 'outliers', 'glitches', 'Hampel', 'clipping', 'overload', 'saturation', 'dropouts', 'gaps', 'missing values', 'flat line', 'dead channel', 'offset', 'drift', 'noise floor', 'signal-to-noise ratio', 'SNR', 'clean', 'denoise', 'despike', 'data quality'], `
 <p>${P('Signal tools', 'Noise analysis')} shows what in a time signal is not the measured quantity, and measures it. ${P('Signal tools', 'Noise analysis of several signals…')}, or "Noise analysis of the selected signals" in the ${L('control')}, puts all the channels of a test in one table. ${P('Help', 'Examples', 'Noisy records: spikes, clipping, dropouts and drift')} has one of each.</p>
 <h2>What it finds</h2>
@@ -1296,7 +1330,7 @@ ${MENU('Signal tools', 'Use custom tool')}`),
     averager: 'averager', octave: 'octave', filterbank: 'octave', srs: 'srs', overtime: 'overtime', calc: 'calculator', instrument: 'instruments',
     cepstrum: 'zerocross', zerocross: 'zerocross', wavedenoise: 'wavelet', tacho: 'tacho', cwt: 'cwt', align: 'align', report: 'ai', chart: 'customdisplays',
     script: 'scripts', scriptsource: 'scripts', scriptinst: 'scripts', scriptinstsource: 'scripts', scriptdisplay: 'customdisplays', tfftstats: 'timefft',
-    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise', audio: 'audio' };
+    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise', audio: 'audio', room: 'room', loudness: 'loudness' };
 
   // the keyboard table of the "Keyboard and mouse" topic
   const keys = [['F1', 'Help for the active window'], ['Ctrl+O / Ctrl+S', 'Open / save signal'], ['Ctrl+I / Ctrl+L', 'Save / load workspace (desktop: Ctrl+W loads)'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous workspace tab (desktop app)'],
