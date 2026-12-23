@@ -80,6 +80,8 @@ Windows desktop app – the window and taskbar icon.*
   or on each file of a series of record files, and follows the identified modes from record to record. It gives each
   mode's frequency and damping over time and, with a temperature channel, the change of frequency per °C; signal
   windows, Copy and Excel export of the tracks.
+- **Audio analyzer**: checks FLAC, WAV, MP3 and other audio files, one by one or a whole folder: made from a lossy file or
+  not, bits really used, damage (FLAC checksums), loudness (LUFS), true peak, dynamic range and clipping.
 - **Noise analysis and cleaning**: finds spikes, clipping, gaps, stuck values, offset and drift in one or many
   signals, and measures the noise floor per frequency band. Clean… repairs them in linked windows; the recorded
   signals stay as they are.

@@ -85,7 +85,7 @@
     writeFile(path, data, append) { return HOST.call('writeFile', { path, b64: b64.from(data instanceof ArrayBuffer ? data : (data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : new TextEncoder().encode(String(data)).buffer)), append: !!append }); },
     writeText(path, text, append) { return HOST.call('writeText', { path, text, append: !!append }); },
     pickFolder(title) { return HOST.call('pickFolder', { title: title || '' }); },
-    listFiles(folder, pattern) { return HOST.call('listFiles', { folder, pattern: pattern || '*.*' }); },
+    listFiles(folder, pattern, deep) { return HOST.call('listFiles', { folder, pattern: pattern || '*.*', deep: !!deep }); }, // deep: the folders inside it too
     beep() { if (wv) HOST.call('beep').catch(() => {}); else try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15); } catch (e) { /* no audio */ } }
   };
   root.HOST = HOST;

@@ -462,6 +462,15 @@ server has the user's reference.
   and taskbar icon through the `setIcon` host call); with a dark mode – Window ▸ Dark mode (Ctrl+Shift+D), the
   moon button, or Application settings ▸ Dark mode: Off / On / Follow Windows. The desktop app darkens its Windows
   title bar too.
+- **Audio analyzer** (`js/audio.js`, FLAC reader `js/flac.js`, measurements `js/audiomath.js`; Signal tools, big toolbar icon):
+  operation `audio` (display, no parents; the results are in `op.params.files`, the spectrograms only in memory). FLAC after
+  RFC 9639 with CRC-8, CRC-16 and MD5; WAV with exact 8 to 32-bit integers and float; other formats through
+  `FORMATS.decodeAudio`. Loudness after ITU-R BS.1770-4 / EBU R 128 (checked with the signals of EBU Tech 3341 and 3342),
+  true peak 4 × oversampled, DR, clipping, used bits. Lossy source: an edge of 18 dB or more from 9.5 kHz up in the 90th
+  percentile spectrum of the loud passages, or moments empty above 16 kHz only (MP3 band 21). The analysis is a generator, run
+  in slices of 40 ms on the page. Tests: `test/audio.test.js`, with a
+  FLAC writer of their own, `test/loudness.test.js` and
+  `test/loudnessrange.test.js`.
 - **Noise analysis** (`js/noise.js`, math in `js/noisemath.js`; Signal tools, Control Window): operation `noise` (display,
   many parents) and `denoise` (a linked, cleaned signal). Spikes: distance from the moving median (2·L + 1 samples, L = 3)
   and from the line between the good samples beside the run, each over 6 robust σ (90th percentile / 1.645 and

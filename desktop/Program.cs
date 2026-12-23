@@ -644,6 +644,19 @@ class MainForm : Form
     {
         data["event"] = name; Post(data);
     }
+    // the files of a folder and of all folders inside it; what may not be read is left out, links are not followed
+    static List<string> FilesBelow(string top, string pattern)
+    {
+        List<string> found = new List<string>(Directory.GetFiles(top, pattern)); Stack<string> todo = new Stack<string>(new[] { top });
+        while (todo.Count > 0 && found.Count < 100000)
+        {
+            string[] inside; try { inside = Directory.GetDirectories(todo.Pop()); } catch (Exception e) { if (e is IOException || e is UnauthorizedAccessException) continue; throw; }
+            foreach (string d in inside)
+                try { if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue; found.AddRange(Directory.GetFiles(d, pattern)); todo.Push(d); }
+                catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; }
+        }
+        found.Sort(StringComparer.OrdinalIgnoreCase); return found;
+    }
     static string S(Dictionary<string, object> m, string k) { object v; return m.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
     static int I(Dictionary<string, object> m, string k, int d) { object v; int r; return m.TryGetValue(k, out v) && v != null && int.TryParse(v.ToString(), out r) ? r : d; }
     static bool B(Dictionary<string, object> m, string k) { object v; return m.TryGetValue(k, out v) && v is bool && (bool)v; }
@@ -772,7 +785,14 @@ class MainForm : Form
                 }
             case "listFiles":
                 {
-                    string[] files = Directory.GetFiles(S(m, "folder"), S(m, "pattern").Length > 0 ? S(m, "pattern") : "*.*");
+                    string pattern = S(m, "pattern").Length > 0 ? S(m, "pattern") : "*.*";
+                    if (B(m, "deep")) // off the window's thread: a music library has thousands of folders
+                    {
+                        string top = S(m, "folder");
+                        Task.Run(delegate { try { Reply(id, true, FilesBelow(top, pattern), null); } catch (Exception e) { Reply(id, false, null, e.Message); } });
+                        break;
+                    }
+                    string[] files = Directory.GetFiles(S(m, "folder"), pattern);
                     Array.Sort(files, StringComparer.OrdinalIgnoreCase);
                     Reply(id, true, files, null);
                     break;

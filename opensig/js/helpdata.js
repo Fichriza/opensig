@@ -567,6 +567,25 @@ ${SEE('geodefl', 'fftfilter')}`),
 <li>${P('Signal tools', 'Remove peaks…')} replaces spikes beyond a limit. ${L('noise')} finds them by their surroundings instead, with gaps, clipping and drift.</li>
 <li>${P('Signal tools', 'Moving average smoothing…')} averages each point with its neighbours to reduce noise.</li>
 <li>${P('Signal tools', 'Scale / normalize…')} multiplies, offsets or normalises the values, for example to a peak of 1.</li></ul>`),
+      T('audio', 'Audio analyzer (FLAC, WAV, MP3)', ['audio', 'FLAC', 'WAV', 'MP3', 'AAC', 'lossless', 'lossy', 'fake FLAC', 'transcode', 'cutoff', 'bit depth', '24 bit', 'upsampled', 'MD5', 'checksum', 'damaged file', 'loudness', 'LUFS', 'R128', 'true peak', 'dynamic range', 'DR', 'clipping', 'music'], `
+<p>${P('Signal tools', 'Audio analyzer (FLAC, WAV, MP3)…')}, or the big icon beside Cable tension, shows what audio files really hold. Open files or a whole folder, or drop them on the window: every file gets a row, and a click on a row shows its details. A click on a column title sorts by it. ${P('Help', 'Examples', 'Audio files: lossless, from an MP3, and clipped')} has three files to try. The files are only read, never changed or sent anywhere.</p>
+<h2>What it finds</h2>
+<ul><li><b>Lossy source</b>: a FLAC or WAV file made from an MP3 or AAC is large, but what the lossy format left out is gone. Such encoders usually cut the sound at a fixed frequency (about 16 kHz at 128 kbit/s, 19 to 20 kHz at higher rates). The analyzer looks for this edge, and for moments with nothing above 16 kHz, which MP3 encoders without a filter leave.</li>
+<li><b>Upsampled</b>: a file of 88.2 kHz or more with nothing above 20 to 25 kHz comes from a recording of 44.1 or 48 kHz.</li>
+<li><b>Bits used</b>: a 24-bit file whose lowest 8 bits are always zero holds 16 bits.</li>
+<li><b>Damage</b> (FLAC): each block and the whole recording have checksums in the file. "Undamaged" means the samples are exactly those that were encoded. For a WAV file only a missing end can be seen.</li>
+<li><b>Clipping</b> (3 equal samples or more in a row at the largest value), a <b>true peak</b> above full scale, and channels that are all the same.</li></ul>
+${NOTE('A cutoff is strong evidence, not proof: old recordings, microphones and some converters end there too. The other way round, a lossy file of a high bit rate can leave no trace. "Nothing suspicious" means that none of these signs was found.')}
+<h2>The values</h2>
+<ul><li><b>LUFS</b>: the integrated loudness after ITU-R BS.1770 and EBU R 128. Broadcast aims at -23 LUFS, streaming services at about -14 to -16. The details add the loudness range (LU) and the loudest 0.4 s and 3 s.</li>
+<li><b>dBTP</b>: the true peak, also between the samples (4 times oversampled, 2 times from 96 kHz).</li>
+<li><b>DR</b>: the distance from the loudest fifth of the recording to its peaks, in dB, calculated in the way of the DR value known from music databases. It was not compared with their program, so do not expect the same figure to the decibel.</li>
+<li><b>Up to (kHz)</b>: the highest frequency with sound in the loud passages.</li></ul>
+<h2>Files and formats</h2>
+<p>OpenSig reads FLAC and WAV files itself, bit by bit. MP3, AAC (M4A), Ogg Vorbis and Opus are decoded by Windows or the browser, so there is no bit depth and nothing to check them against; loudness, peaks and clipping are those of the decoded sound. Clipping in an MP3 is found only when the decoder leaves the peaks flat.</p>
+<p><b>Open as signals</b> opens the chosen file in signal windows for all other tools. <b>Copy</b> and <b>Excel…</b> give the table; the workbook also has every finding and the first 200 places of clipping per file. The results are saved with the workspace, the spectrograms and the files are not.</p>
+<h2>How the cutoff is found</h2>
+<p>The spectrum of the loud passages (within 40 dB of the loudest) is divided into 256 bands, and each takes the level it exceeds in 10 % of them. An edge is a place from 9.5 kHz up where the 0.9 kHz below lie 18 dB or more above the 0.9 kHz beyond, with next to nothing there and nothing coming back higher up. In tests with music-like sound encoded by Windows, MP3 and AAC of 128 kbit/s and AAC of 192 kbit/s were found by the edge, and MP3 of 192 and 320 kbit/s by the moments without sound above 16 kHz. None of the 70 sounds that come with Windows was called lossy.</p>`),
       T('noise', 'Noise analysis and cleaning', ['noise', 'spikes', 'outliers', 'glitches', 'Hampel', 'clipping', 'overload', 'saturation', 'dropouts', 'gaps', 'missing values', 'flat line', 'dead channel', 'offset', 'drift', 'noise floor', 'signal-to-noise ratio', 'SNR', 'clean', 'denoise', 'despike', 'data quality'], `
 <p>${P('Signal tools', 'Noise analysis')} shows what in a time signal is not the measured quantity, and measures it. ${P('Signal tools', 'Noise analysis of several signals…')}, or "Noise analysis of the selected signals" in the ${L('control')}, puts all the channels of a test in one table. ${P('Help', 'Examples', 'Noisy records: spikes, clipping, dropouts and drift')} has one of each.</p>
 <h2>What it finds</h2>
@@ -1277,7 +1296,7 @@ ${MENU('Signal tools', 'Use custom tool')}`),
     averager: 'averager', octave: 'octave', filterbank: 'octave', srs: 'srs', overtime: 'overtime', calc: 'calculator', instrument: 'instruments',
     cepstrum: 'zerocross', zerocross: 'zerocross', wavedenoise: 'wavelet', tacho: 'tacho', cwt: 'cwt', align: 'align', report: 'ai', chart: 'customdisplays',
     script: 'scripts', scriptsource: 'scripts', scriptinst: 'scripts', scriptinstsource: 'scripts', scriptdisplay: 'customdisplays', tfftstats: 'timefft',
-    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise' };
+    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise', audio: 'audio' };
 
   // the keyboard table of the "Keyboard and mouse" topic
   const keys = [['F1', 'Help for the active window'], ['Ctrl+O / Ctrl+S', 'Open / save signal'], ['Ctrl+I / Ctrl+L', 'Save / load workspace (desktop: Ctrl+W loads)'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous workspace tab (desktop app)'],

@@ -621,6 +621,31 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .noi-bands { width: auto; }
 .noi-bands tr { cursor: default; }
 .noi-bands td.off { color: var(--geo-muted); }
+/* the Audio analyzer (audio.js) */
+.aud { --geo-muted: #5b6677; --aud-bad: #b3261e; --aud-note: #8a5200; --aud-ok: #1c6b2c; }
+[data-dark] .aud { --geo-muted: #9aa4b5; --aud-bad: #ff8a80; --aud-note: #f0b45c; --aud-ok: #74cf8a; }
+.aud.drop { outline: 2px dashed #1883d7; outline-offset: -4px; }
+.aud-start { max-width: 460px; margin: 28px auto; padding: 0 12px; line-height: 1.5; }
+.aud-start h3 { font-size: 16px; margin: 0 0 4px; }
+.aud-start p { margin: 4px 0; }
+.aud-start ul { margin: 14px 0; padding-left: 18px; }
+.aud-pick { display: flex; gap: 8px; margin: 12px 0; }
+.aud-pick .geo-btn { font-size: 13px; padding: 6px 16px; }
+.aud-files { max-height: 46%; overflow: auto; }
+.aud-files thead th { position: sticky; top: 0; background: var(--geo-bg); padding: 0; }
+.aud-files td:nth-child(2), .aud-files th:nth-child(2) { text-align: left; }
+.aud-files td:first-child { max-width: 320px; }
+.aud-dir { color: var(--geo-muted); }
+.aud-sort { font: inherit; color: inherit; background: none; border: 0; padding: 4px 7px; cursor: pointer; }
+.aud-sort:hover { text-decoration: underline; }
+.aud-mark { display: inline-block; flex: none; width: 14px; font-weight: 700; }
+.aud-mark.bad { color: var(--aud-bad); } .aud-mark.note { color: var(--aud-note); } .aud-mark.ok { color: var(--aud-ok); }
+.aud-list { list-style: none; margin: 6px 0 10px; padding: 0; }
+.aud-list li { display: flex; gap: 4px; margin: 0 0 7px; }
+.aud-list p { margin: 1px 0 0; line-height: 1.4; }
+.aud-at { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.aud-tags { margin: 8px 0; } .aud-tags summary { cursor: pointer; font-weight: 600; }
+.aud-tags td { overflow-wrap: anywhere; }
 .geo-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-bottom: 6px; }
 .geo-hint { color: var(--geo-muted); font-size: 11px; margin: 4px 0; }
 .geo-check { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; cursor: pointer; }
