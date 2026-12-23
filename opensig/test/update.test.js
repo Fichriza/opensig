@@ -14,6 +14,10 @@ test('versions compare part by part', () => {
   assert.equal(compare('1.26.1201.1', '1.26.1202'), -1);
   assert.equal(compare('1.27.101', '1.26.1231'), 1);            // numbers, not text: 101 < 1231 but 27 > 26
   assert.equal(compare('1.26.999', '1.26.1000'), -1);
+  assert.equal(compare('v1.26.1223b', '1.26.1223'), 1);         // a letter for a second release on one day
+  assert.equal(compare('1.26.1223b', '1.26.1223b'), 0);
+  assert.equal(compare('1.26.1223b', '1.26.1223c'), -1);
+  assert.equal(compare('1.26.1224', '1.26.1223b'), 1);
 });
 
 const sha = c => c.repeat(64);
@@ -50,7 +54,7 @@ test('an answer that is not a release gives nothing to install', () => {
 
 test('version.js has the version the builds read', () => {
   const src = fs.readFileSync(path.join(__dirname, '../js/version.js'), 'utf8');
-  const m = /OPENSIG_VERSION = '(\d+\.\d+\.\d+(\.\d+)?)'/.exec(src); // the pattern of build.ps1 and build-installer.ps1
+  const m = /OPENSIG_VERSION = '(\d+\.\d+\.\d+(\.\d+)?[a-z]?)'/.exec(src); // the pattern of build.ps1 and build-installer.ps1
   assert.ok(m, 'version.js must set OPENSIG_VERSION in the form the build scripts read');
   const root = {};
   new Function('window', 'globalThis', src)(root, root);

@@ -8,7 +8,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 web="$here/../opensig"
 dist="$here/dist"
 app="$dist/OpenSig.app"
-version="$(sed -n "s/.*OPENSIG_VERSION = '\([0-9.]*\)'.*/\1/p" "$web/js/version.js")" # the one version of OpenSig
+version="$(sed -n "s/.*OPENSIG_VERSION = '\([0-9.]*[a-z]\{0,1\}\)'.*/\1/p" "$web/js/version.js")" # the one version of OpenSig
 build="$(date +%Y%m%d%H%M)"
 [ -n "$version" ] || { echo "No OPENSIG_VERSION in $web/js/version.js."; exit 1; }
 

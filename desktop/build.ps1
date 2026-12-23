@@ -11,10 +11,11 @@ $wv2Version = '1.0.4258.31'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 New-Item -ItemType Directory -Force $dist, $cache | Out-Null
 # the version of OpenSig is set in one place, opensig\js\version.js
-$m = Select-String -Path (Join-Path $web 'js\version.js') -Pattern "OPENSIG_VERSION = '(\d+\.\d+\.\d+(\.\d+)?)'"
+$m = Select-String -Path (Join-Path $web 'js\version.js') -Pattern "OPENSIG_VERSION = '(\d+\.\d+\.\d+(\.\d+)?[a-z]?)'"
 if (-not $m) { throw 'No OPENSIG_VERSION in opensig\js\version.js' }
 $version = $m.Matches[0].Groups[1].Value
-$full = if ($version.Split('.').Count -eq 4) { $version } else { "$version.0" } # the assembly version has four numbers
+# the assembly version has four numbers: 1.26.1223 is 1.26.1223.0, and 1.26.1223b is 1.26.1223.2
+$full = if ($version -match '^(\d+\.\d+\.\d+)([a-z]?)$') { $Matches[1] + '.' + $(if ($Matches[2]) { [int][char]$Matches[2].ToLower() - 96 } else { 0 }) } else { $version -replace '[a-z]$' }
 
 # 1. WebView2 SDK (managed wrappers + loader), signed by Microsoft
 $wv2 = Join-Path $cache "wv2-$wv2Version"

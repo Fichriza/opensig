@@ -9,9 +9,10 @@
   const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`, PAGE = `https://github.com/${REPO}/releases/latest`;
   const DOWNLOADS = `https://github.com/${REPO}/releases/download/`;
 
-  // part by part, missing parts are 0: 1.26.1202 < 1.26.1202.1 < 1.26.1203; a leading "v" (the tag) is ignored
+  // part by part, missing parts are 0: 1.26.1202 < 1.26.1202.1 < 1.26.1203; a letter comes after the number without it:
+  // 1.26.1223 < 1.26.1223b < 1.26.1224; a leading "v" (the tag) is ignored
   function compare(a, b) {
-    const p = v => String(v || '').trim().replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const p = v => String(v || '').trim().replace(/^v/i, '').split('.').map(n => { const m = /^(\d+)([a-z]?)/i.exec(n); return m ? +m[1] + (m[2] ? (parseInt(m[2], 36) - 9) / 100 : 0) : 0; });
     const x = p(a), y = p(b);
     for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1;
     return 0;
