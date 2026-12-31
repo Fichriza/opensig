@@ -1,7 +1,7 @@
 /* OpenSig report (File ▸ Report as Word or PDF…): the results of the open windows in one document: the structure and its
-   sensors, the signal quality (Noise analysis), the modes with their shapes, the modes over time (Tracking) and the
-   cable tensions. The windows give their data and draw their own plots (GEOMETRY.report, GEO_TRACK.drawTracks,
-   CABLE.report, NOISE.report) on a hidden stage: in light colours, at the size of the page and 3 pixels per CSS pixel
+   sensors, the signal quality (Noise analysis), the modes with their shapes, the modes over time (Tracking), the cable
+   tensions, the vehicle crossings and the fatigue. The windows give their data and draw their own plots (GEOMETRY.report,
+   GEO_TRACK.drawTracks, CABLE.report, NOISE.report, CROSSING.report, FATIGUE.report) on a hidden stage: in light colours, at the size of the page and 3 pixels per CSS pixel
    (about 300 dpi), whatever the window looks like. reportdoc.js writes the Word file and the page to print.
    The texts are in the language chosen for the report. The project's details are kept with the workspace tab, the
    author, organisation, language and format on this computer. */
@@ -49,6 +49,9 @@
       if (p.track && p.track.records && p.track.records.length) out.push({ key: 'track' + w.id, group: 4, label: 'Modes over time' + tail(w), run: st => tracking(w, st, many) });
     }
     if (cab.length) out.push({ key: 'cables', group: 5, label: cab.length > 1 ? `Cable tension (${cab.length} cables)` : 'Cable tension', run: st => cables(cab, st) });
+    const cro = ws.filter(w => type(w) === 'crossing'), fat = ws.filter(w => type(w) === 'fatigue');
+    for (const w of cro) if (root.CROSSING.report(w).rows.length) out.push({ key: 'crossing' + w.id, group: 6, label: 'Dynamic load test' + (cro.length > 1 ? ` (${w.label})` : ''), run: st => crossings(w, st, cro.length > 1) });
+    for (const w of fat) if (root.FATIGUE.report(w).signals.length) out.push({ key: 'fatigue' + w.id, group: 7, label: 'Fatigue' + (fat.length > 1 ? ` (${w.label})` : ''), run: st => fatigue(w, st, fat.length > 1) });
     return out.sort((a, b) => a.group - b.group);
   }
   const headOf = (text, w, many) => ({ h: 1, text: many ? `${text}: ${w.title}` : text });
@@ -120,6 +123,28 @@
     return out;
   }
 
+  function crossings(w, st, many) {
+    const c = root.CROSSING.report(w), q = c.q, p = c.p, n = q.u.length, out = [{ h: 1, text: many ? `${T('Dynamic load test')} (${w.label})` : T('Dynamic load test') }], p1 = v => fix(100 * v, 1);
+    out.push({ p: T('The dynamic load allowance is (total − static) / static, from the largest response of the bridge during each crossing.') + ' ' + (p.how === 'slow' ? T('The static response is that of a slow crossing.') : p.how === 'value' ? T(`The static response is ${fmt(p.value)}, entered by hand.`) : T('The static response is the signal without its fast part (low-pass filter).')) });
+    if (q.dla) out.push({ p: (q.dla.n === 1 ? T(`The allowance of the one crossing is ${p1(q.dla.mean)} %.`) : T(`The mean of ${q.dla.n} crossings is ${p1(q.dla.mean)} %, the largest ${p1(q.dla.max)} %.`)) + (q.design != null ? ' ' + (p.code === 'own' ? T(`The design value is ${p1(q.design)} %.`) : p.code === 'sniD' ? T(`SNI 1725:2016 gives ${p1(q.design)} % for the lane load D on a span of ${fmt(p.span)} m.`) : T(`${c.code} gives ${p1(q.design)} %.`)) : '') });
+    if (q.f) out.push({ p: T(`The free vibration after the crossings gives a natural frequency of ${fix(q.f.mean, 3)} Hz and a damping of ${fix(100 * q.z.mean, 2)} %.`) });
+    const units = [...new Set(c.rows.map(r => r.unit))], u = units.length === 1 && units[0] ? ` (${units[0]})` : '', left = c.rows.some(r => !r.used), [rows, note] = cut(c.rows.map(r => [...(c.many ? [r.name] : []), fix(r.at, 1) + (r.used ? '' : ' *'), ...r.cells]), 'The Excel file of the Vehicle crossings window has them all.');
+    out.push({ table: { head: [...(c.many ? [T('Signal')] : []), T('At (s)'), T('Duration (s)'), T('Static peak') + u, T('Total peak') + u, T('Allowance (%)'), 'f (Hz)', T('Damping (%)')], align: c.many ? 'lrrrrrrr' : 'rrrrrrr', widths: c.many ? [2.4, 1, 1, 1.2, 1.2, 1.4, 1, 1.4] : undefined, rows }, caption: T('Crossings') }, ...note);
+    if (left) out.push({ p: T('* left out of the means'), note: true }); if (n && q.f == null) out.push({ p: T('No crossing left a free vibration clear enough for the frequency and the damping.') });
+    if (c.draw) out.push({ fig: [st.picture(WIDTH, 210, T('A crossing with its static part'), c.draw)], caption: TN(`Crossing at ${fix(c.one.at, 1)} s in {0}: the signal (blue) and its static part (brown).`, c.one.name) + (p.how === 'filter' ? '' : ' ' + T('The dashed line is the static response compared with.')) });
+    if (c.drawFree) out.push({ fig: [st.picture(WIDTH, 170, T('Free vibration after the crossing'), c.drawFree)], caption: T('Free vibration after this crossing. The dashed lines are the decay that the damping comes from.') }); return out;
+  }
+
+  function fatigue(w, st, many) {
+    const g = root.FATIGUE.report(w), p = g.p, cs = g.signals, out = [{ h: 1, text: many ? `${T('Fatigue')} (${w.label})` : T('Fatigue') }];
+    out.push({ p: T('The stress cycles were counted by the rainflow method (ASTM E1049-85) and set against the fatigue strength of the detail; their damage was summed after Palmgren and Miner.') + ' ' + T(`Detail: ${g.detail}.`) + ' ' + T(`Traffic like in the record is taken for ${fmt(p.hours)} hours a day.`) });
+    out.push({ table: { head: [T('Signal'), T('Record length'), T('Largest range (MPa)'), T('Cycles a day'), T('Life'), T(`Damage in ${fmt(p.years)} years`)], align: 'lrrrrr', widths: [2.4, 1, 1.3, 1.1, 1.3, 1.3], rows: cs.map(c => [c.name, T(c.long), fix(c.r.largest, 1), fmt(c.r.perDay, 3), T(c.years), c.share]) }, caption: T('Fatigue life') });
+    out.push({ p: T('Endless: no cycle is over the endurance limit. At a damage of 1 a fatigue crack is to be expected. The life is that of new steel under the traffic of the record.'), note: true });
+    for (const c of cs.slice(0, 6)) out.push({ fig: [st.picture(WIDTH, 230, T('Fatigue strength of the detail and the stress ranges measured'), c.draw)], caption: TN(`Fatigue strength of the detail (blue) and the stress ranges in ${fmt(p.years)} years (brown): {0}`, c.name) });
+    if (cs.length > 6) out.push({ p: T(`Plots of the first 6 of ${cs.length} signals.`), note: true });
+    if (cs.length === 1) { const r = cs[0].r; out.push({ table: { head: [T('Range (MPa)'), T('Cycles'), T('Cycles a day'), T('Damage (%)')], align: 'lrrr', rows: r.bins.map(b => [`${fmt(b.from)}–${fmt(b.to)}`, fmt(b.n), fmt(b.n / r.days, 3), r.damage > 0 ? fix(100 * b.damage / r.raw, 1) : '–']) }, caption: T('Stress cycles in classes') }); } return out;
+  }
+
   function quality(w, st, many) {
     const n = root.NOISE.report(w), cs = n.signals, out = [{ h: 1, text: many ? `${T('Signal quality')} (${w.label})` : T('Signal quality') }], hit = cs.filter(c => c.places.length);
     out.push({ p: hit.length ? T(`Spikes, clipping, gaps or flat stretches were found in ${hit.length} of ${cs.length} signals.`) : T(`No spikes, clipping, gaps or flat stretches were found in ${cs.length} signals.`) });
@@ -186,13 +211,13 @@
   }
   const titleIn = lang => I18N.as(lang, () => T('Vibration measurement report')); // the title until the user writes one
   async function reportDialog() {
-    const ps = parts(); if (!ps.length) throw new Error('A report is made from Geometry, Cable tension and Noise analysis windows: open one first (3D tools, Signal tools).');
+    const ps = parts(); if (!ps.length) throw new Error('A report is made from Geometry, Cable tension, Noise analysis, Vehicle crossings and Fatigue windows: open one first (3D tools, Signal tools).');
     const tab = APP.tabs.current(), k = (tab && tab.report) || {}, me = own(), canPdf = HOSTED || !(root.webkit && root.webkit.messageHandlers); // the Mac app's page cannot print
     const r = await dialog({ title: 'Report as Word or PDF', ok: 'Make report', fields: [
       { key: 'title', label: 'Title', type: 'text', wide: true, value: k.title || titleIn(me.lang || I18N.lang()) },
       { key: 'project', label: 'Project', type: 'text', value: k.project || '' }, { key: 'structure', label: 'Structure', type: 'text', value: k.structure || '' }, { key: 'place', label: 'Location', type: 'text', value: k.place || '' },
       { key: 'date', label: 'Measured', type: 'text', value: k.date || measured() }, { key: 'author', label: 'Prepared by', type: 'text', value: me.author || '' }, { key: 'organisation', label: 'Organisation', type: 'text', value: me.organisation || '', hint: 'empty lines are left out of the report' },
-      { type: 'section', label: 'What goes in' }, ...ps.map((p, i) => ({ key: 'p' + i, label: p.label, type: 'check', value: !(k.off || []).includes(p.key), hint: i === ps.length - 1 && new Set(ps.map(q => q.group)).size < 5 ? 'modes, modes over time, cables and signal quality appear here once their windows have results' : undefined })),
+      { type: 'section', label: 'What goes in' }, ...ps.map((p, i) => ({ key: 'p' + i, label: p.label, type: 'check', value: !(k.off || []).includes(p.key), hint: i === ps.length - 1 && new Set(ps.map(q => q.group)).size < 7 ? 'modes, modes over time, cables, signal quality, crossings and fatigue appear here once their windows have results' : undefined })),
       { key: 'remarks', label: 'Remarks', type: 'textarea', rows: 3, wide: true, value: k.remarks || '', hint: 'a section of your own at the end; an empty line starts a new paragraph' },
       { type: 'section', label: 'File' }, { key: 'lang', label: 'Language', type: 'select', value: me.lang || I18N.lang(), options: I18N.LANGS },
       { key: 'format', label: 'Format', type: 'radio', value: canPdf && me.format === 'pdf' ? 'pdf' : 'docx', options: [['docx', 'Word (.docx), to edit it further'], ...(canPdf ? [['pdf', HOSTED ? 'PDF' : 'PDF (choose "Save as PDF" in the print dialog)']] : [])] }],
@@ -211,6 +236,6 @@
   }
 
   const file = UI.MENUS.find(m => m.label === 'File'), i = file.items.findIndex(it => it.label === 'Save workspace (with data)…');
-  file.items.splice(i < 0 ? file.items.length : i, 0, { label: 'Report as Word or PDF…', en: () => sorted().some(w => ['geometry', 'cable', 'noise'].includes(type(w))), run: reportDialog }, '-');
+  file.items.splice(i < 0 ? file.items.length : i, 0, { label: 'Report as Word or PDF…', en: () => sorted().some(w => ['geometry', 'cable', 'noise', 'crossing', 'fatigue'].includes(type(w))), run: reportDialog }, '-');
   root.REPORT = { reportDialog, parts, build, saveWord, savePdf };
 })(window);

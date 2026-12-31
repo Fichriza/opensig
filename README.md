@@ -86,6 +86,10 @@ Windows desktop app – the window and taskbar icon.*
   claps or balloons or from a sweep that OpenSig plays and records.
 - **Loudness meter**: momentary, short-term and integrated loudness (LUFS) and true peak of a recording or the live input,
   against the targets of Spotify, Apple Podcasts, EBU R 128 and ATSC A/85, and a copy brought to that target.
+- **Vehicle crossings**: the dynamic load test of a bridge from strain or deflection: dynamic load allowance of every
+  crossing against SNI 1725:2016 or AASHTO, natural frequency and damping from the free vibration after the vehicle.
+- **Fatigue**: life of a steel detail from the strain measured in traffic, by rainflow counting and the strength curves of
+  EN 1993-1-9 or AASHTO LRFD.
 - **Noise analysis and cleaning**: finds spikes, clipping, gaps, stuck values, offset and drift in one or many
   signals, and measures the noise floor per frequency band. Clean… repairs them in linked windows; the recorded
   signals stay as they are.

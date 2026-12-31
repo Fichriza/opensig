@@ -655,6 +655,10 @@ li.sel > .hv-row .hv-lbl { background: var(--hv-sel); border-color: var(--hv-sel
 .room-bangs .room-use { text-align: center; padding: 0 7px; }
 .room-bangs td:nth-child(2), .room-bangs th:nth-child(2) { text-align: left; }
 .room-bands { margin-top: 10px; }
+/* vehicle crossings and fatigue (js/crossing.js, js/fatigue.js) */
+.cross-list { max-height: 330px; overflow-y: auto; } /* an hour of traffic has a hundred rows */
+.cross-list thead th { position: sticky; top: 0; background: var(--geo-bg); }
+.fat-bins tbody tr { cursor: default; }
 .room-bands th, .room-bands td { min-width: 62px; }
 .geo-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-bottom: 6px; }
 .geo-hint { color: var(--geo-muted); font-size: 11px; margin: 4px 0; }

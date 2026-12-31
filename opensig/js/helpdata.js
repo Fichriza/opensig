@@ -620,6 +620,44 @@ ${SEE('audio', 'acquisition', 'room')}`),
 <p>Each band is filtered backwards in time, so that the ringing of the filter does not lengthen the decay (Butterworth filters of order 3, class 1 of IEC 61260). The noise is estimated by the method of Lundeby and taken off. The energy is summed from the end to the beginning (Schroeder), from where the decay meets the noise, and the part beyond is added as if the decay went on. The times are straight lines through this curve, after ISO 3382. A sweep is turned into an impulse response by deconvolution.</p>
 <p>In tests with calculated decays of 0.3 to 1.5 s the mean of 24 T30 values was within 4 % of the true time in every octave from 63 to 8000 Hz. A single bang scatters more, above all at low frequencies. The values were not compared with another program or with a measurement by a laboratory.</p>
 ${SEE('loudness', 'octave', 'acquisition')}`),
+      T('crossing', 'Vehicle crossings (dynamic load test)', ['vehicle', 'truck', 'crossing', 'dynamic load allowance', 'DLA', 'dynamic amplification factor', 'DAF', 'impact factor', 'FBD', 'faktor beban dinamis', 'load test', 'dynamic load test', 'crawl test', 'strain', 'deflection', 'displacement', 'damping', 'logarithmic decrement', 'free vibration', 'natural frequency', 'SNI 1725', 'AASHTO'], `
+<p>${P('Signal tools', 'Vehicle crossings (dynamic load allowance, damping)')} analyses the dynamic load test of a bridge: from the strain or the deflection while vehicles cross it, to how much larger the response is than under the same vehicle at rest. ${P('Help', 'Examples', 'Bridge: dynamic load test with one truck')} has a record to try.</p>
+<h2>Measuring</h2>
+<ul><li>Use a strain gauge or a displacement sensor. An accelerometer does not feel the static part, so it gives no allowance; for its modes use ${L('geometry')}.</li>
+<li>Let the test vehicle cross once at walking pace (5 to 10 km/h), then at rising speeds on the same lane.</li>
+<li>Wait after each crossing until the bridge has come to rest: the frequency and the damping come from that free vibration.</li></ul>
+<p>The window finds every crossing by itself, also in an hour of traffic, and follows a slow drift of the gauge. <b>Add signals…</b> takes more gauges into the same window. Untick a crossing to leave it out of the means.</p>
+<h2>The values</h2>
+<ul><li><b>Dynamic load allowance</b> (also impact factor; in Indonesia faktor beban dinamis, FBD): (total - static) / static, from the largest values of each crossing. The dynamic amplification factor is 1 more.</li>
+<li><b>Static</b>: the largest response without the vibration. <b>Total</b>: the largest response measured.</li>
+<li><b>Natural frequency</b> and <b>damping</b>: from the free vibration after the vehicle (logarithmic decrement). They are given when at least 5 cycles stand out of the noise and fall evenly.</li></ul>
+<h2>The static response</h2>
+<p><b>Settings…</b> offers three ways:</p>
+<ul><li><b>each crossing, filtered</b>: the signal up to 0.6 of the natural frequency, and less for a slow vehicle. It needs no slow crossing, but it rounds off the peak of the static response.</li>
+<li><b>a slow crossing of the same vehicle</b>: the most accurate way. It must be in the same record as the others.</li>
+<li><b>a value</b>: for example from a slow crossing in another record, or from a static load test.</li></ul>
+<p>In simulated crossings of a truck with three axles over simply supported spans of 15 to 100 m, at 10 to 80 km/h, the allowance from filtering was up to 5 points per cent off from 30 m on (a true 20 % came out as 15 to 25 %) and up to 9 points on shorter spans. On short spans the vehicle bounces more slowly than the bridge vibrates, and no filter can tell this from the static part. The method was not compared with a load test on a real bridge.</p>
+<h2>Codes</h2>
+<table><tr><th>Code</th><th>Allowance</th></tr><tr><td>SNI 1725:2016, lane load D (the line load BGT)</td><td>40 % up to a span of 50 m, 30 % from 90 m, in between on a straight line</td></tr><tr><td>SNI 1725:2016, truck load T</td><td>30 %</td></tr><tr><td>AASHTO LRFD, all limit states but fatigue and deck joints</td><td>33 %</td></tr></table>
+${NOTE('A code gives the allowance for the full design load. A light vehicle often shakes a bridge more, in per cent, than a heavy one, so one crossing over the design value does not yet mean that the bridge fails. Check the values against the edition of the code that you must use.')}
+${SEE('fatigue', 'geometry', 'noise', 'report')}`),
+      T('fatigue', 'Fatigue', ['fatigue', 'rainflow', 'cycle counting', 'ASTM E1049', 'stress range', 'S-N curve', 'Woehler', 'Wöhler', 'Miner', 'Palmgren-Miner', 'damage', 'life', 'remaining life', 'detail category', 'EN 1993-1-9', 'Eurocode 3', 'AASHTO', 'endurance limit', 'cut-off limit', 'strain gauge', 'steel bridge', 'weld', 'crack'], `
+<p>${P('Signal tools', 'Fatigue (rainflow counting, life)')} works out how long a detail of a steel structure lasts under the traffic measured. It needs the strain or the stress beside the detail, for example beside a weld in the bottom flange. ${P('Help', 'Examples', 'Steel girder: fatigue from an hour of traffic')} has a record to try.</p>
+<h2>What it does</h2>
+<ol><li>Strain times the modulus of elasticity gives the stress.</li><li>The stress cycles are counted by the rainflow method (ASTM E1049-85, 5.4.4). It finds the small cycles of the vibration and the large ones that they ride on, also the slow one of the day's warmth.</li>
+<li>Each cycle uses up a part of the life: 1 / the number of such cycles that the detail bears. The sum is the damage (Palmgren-Miner). At 1 a crack is to be expected.</li></ol>
+<h2>Settings</h2>
+<ul><li><b>Fatigue strength</b> and <b>Detail category</b>: from the tables of EN 1993-1-9 (160 to 36) or AASHTO LRFD (A to E'). The category depends on the shape of the weld or the hole; it has by far the greatest effect on the result.</li>
+<li><b>Partial factor</b> γMf of EN 1993-1-9: 1.0 to 1.35, by the consequence of a failure and by whether cracks would be found in time.</li>
+<li><b>Unit</b>: read from the signal when it has one (µε, mm/m, m/m, MPa, ksi), otherwise microstrain.</li>
+<li><b>Hours a day with traffic like in the record</b>: 24 for a record of whole days. For an hour in the rush, enter how many hours a day are like it.</li></ul>
+<h2>The strength curves</h2>
+<table><tr><th>Code</th><th>Cycles to failure at the stress range S</th><th>Endless when all ranges are under</th></tr>
+<tr><td>EN 1993-1-9</td><td>slope 3 up to 5 million cycles, slope 5 up to 100 million, no damage below that (0.40 of the category)</td><td>0.74 of the category</td></tr>
+<tr><td>AASHTO LRFD</td><td>A / S³ for every range</td><td>the threshold of the category</td></tr></table>
+${NOTE('The life is that of new steel under the traffic of the record. It is no verdict on a structure: growing traffic, the cycles of past years, corrosion, a thick plate and stress across the gauge are not in it. Record for several days, and have the category checked.')}
+<p>The counting gives the worked example of ASTM E1049-85, and the curves pass through the points of the codes. The result was not compared with another program.</p>
+${SEE('crossing', 'noise', 'report')}`),
       T('noise', 'Noise analysis and cleaning', ['noise', 'spikes', 'outliers', 'glitches', 'Hampel', 'clipping', 'overload', 'saturation', 'dropouts', 'gaps', 'missing values', 'flat line', 'dead channel', 'offset', 'drift', 'noise floor', 'signal-to-noise ratio', 'SNR', 'clean', 'denoise', 'despike', 'data quality'], `
 <p>${P('Signal tools', 'Noise analysis')} shows what in a time signal is not the measured quantity, and measures it. ${P('Signal tools', 'Noise analysis of several signals…')}, or "Noise analysis of the selected signals" in the ${L('control')}, puts all the channels of a test in one table. ${P('Help', 'Examples', 'Noisy records: spikes, clipping, dropouts and drift')} has one of each.</p>
 <h2>What it finds</h2>
@@ -1330,7 +1368,7 @@ ${MENU('Signal tools', 'Use custom tool')}`),
     averager: 'averager', octave: 'octave', filterbank: 'octave', srs: 'srs', overtime: 'overtime', calc: 'calculator', instrument: 'instruments',
     cepstrum: 'zerocross', zerocross: 'zerocross', wavedenoise: 'wavelet', tacho: 'tacho', cwt: 'cwt', align: 'align', report: 'ai', chart: 'customdisplays',
     script: 'scripts', scriptsource: 'scripts', scriptinst: 'scripts', scriptinstsource: 'scripts', scriptdisplay: 'customdisplays', tfftstats: 'timefft',
-    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise', audio: 'audio', room: 'room', loudness: 'loudness' };
+    track3d: 'cursor3d', filter3d: 'cursor3d', slice: 'cursor3d', sum3d: 'specinst', extract: 'zoom', peaks: 'peaks', edit: 'editnode', geometry: 'geometry', cable: 'cable', video: 'video', noise: 'noise', denoise: 'noise', audio: 'audio', room: 'room', loudness: 'loudness', crossing: 'crossing', fatigue: 'fatigue' };
 
   // the keyboard table of the "Keyboard and mouse" topic
   const keys = [['F1', 'Help for the active window'], ['Ctrl+O / Ctrl+S', 'Open / save signal'], ['Ctrl+I / Ctrl+L', 'Save / load workspace (desktop: Ctrl+W loads)'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous workspace tab (desktop app)'],

@@ -4,11 +4,11 @@ I18N.table(String.raw`
 # the menu and the dialog
 Report as Word or PDF ¦ Laporan Word atau PDF ¦ Word 或 PDF 报告 ¦ Bericht als Word oder PDF
 Report as Word or PDF… ¦ Laporan Word atau PDF… ¦ Word 或 PDF 报告… ¦ Bericht als Word oder PDF…
-A report is made from Geometry, Cable tension and Noise analysis windows: open one first (3D tools, Signal tools). ¦ Laporan dibuat dari jendela Geometri, Gaya tarik kabel, dan Analisis derau: buka salah satunya dulu (Alat 3D, Alat sinyal). ¦ 报告由几何、索力和噪声分析窗口生成：请先打开其中一个（三维工具、信号工具）。 ¦ Ein Bericht entsteht aus den Fenstern Geometrie, Seilkraft und Rauschanalyse: zuerst eines davon öffnen (3D-Werkzeuge, Signalwerkzeuge).
+A report is made from Geometry, Cable tension, Noise analysis, Vehicle crossings and Fatigue windows: open one first (3D tools, Signal tools). ¦ Laporan dibuat dari jendela Geometri, Gaya tarik kabel, Analisis derau, Lintasan kendaraan, dan Fatik: buka salah satunya dulu (Alat 3D, Alat sinyal). ¦ 报告由几何、索力、噪声分析、车辆过桥和疲劳窗口生成：请先打开其中一个（三维工具、信号工具）。 ¦ Ein Bericht entsteht aus den Fenstern Geometrie, Seilkraft, Rauschanalyse, Fahrzeugüberfahrten und Ermüdung: zuerst eines davon öffnen (3D-Werkzeuge, Signalwerkzeuge).
 Make report ¦ Buat laporan ¦ 生成报告 ¦ Bericht erstellen
 empty lines are left out of the report ¦ baris kosong tidak dimuat dalam laporan ¦ 空行不会出现在报告中 ¦ leere Zeilen erscheinen nicht im Bericht
 a section of your own at the end; an empty line starts a new paragraph ¦ bagian Anda sendiri di akhir; baris kosong memulai paragraf baru ¦ 报告末尾由您撰写的部分；空行开始新段落 ¦ ein eigener Abschnitt am Ende; eine Leerzeile beginnt einen neuen Absatz
-modes, modes over time, cables and signal quality appear here once their windows have results ¦ mode, mode terhadap waktu, kabel, dan mutu sinyal muncul di sini setelah jendelanya memiliki hasil ¦ 模态、模态随时间的变化、拉索和信号质量在其窗口有结果后会出现在此处 ¦ Moden, Moden über der Zeit, Seile und Signalqualität erscheinen hier, sobald ihre Fenster Ergebnisse haben
+modes, modes over time, cables, signal quality, crossings and fatigue appear here once their windows have results ¦ mode, mode terhadap waktu, kabel, mutu sinyal, lintasan, dan fatik muncul di sini setelah jendelanya memiliki hasil ¦ 模态、模态随时间的变化、拉索、信号质量、过车和疲劳在其窗口有结果后会出现在此处 ¦ Moden, Moden über der Zeit, Seile, Signalqualität, Überfahrten und Ermüdung erscheinen hier, sobald ihre Fenster Ergebnisse haben
 What goes in ¦ Isi laporan ¦ 报告内容 ¦ Inhalt des Berichts
 Word (.docx), to edit it further ¦ Word (.docx), untuk disunting lebih lanjut ¦ Word (.docx)，可继续编辑 ¦ Word (.docx), zum Weiterbearbeiten
 PDF (choose "Save as PDF" in the print dialog) ¦ PDF (pilih "Simpan sebagai PDF" di dialog cetak) ¦ PDF（在打印对话框中选择“另存为 PDF”） ¦ PDF (im Druckdialog „Als PDF speichern“ wählen)

@@ -480,6 +480,18 @@ server has the user's reference.
 - **Loudness meter** (`js/loudness.js`, `AUDIOMATH.meter`; Signal tools, Control Window): operation `loudness` (display, one
   or two parents): momentary, short-term and integrated loudness, range and true peak over time, also of a recording in
   progress, against a target; a copy at that target is a `scale` operation. Tests: `test/loudness.test.js`.
+- **Vehicle crossings** (`js/crossing.js`, math in `js/crossmath.js`; Signal tools, Control Window): operation `crossing`
+  (display, many parents), for strain or displacement of a bridge under single vehicles. The natural frequency comes from the
+  free vibrations (12 dB over the median around it), the static response from a zero-phase Butterworth low-pass at 0.6 of it
+  and at 5 / the base of the peak for slow vehicles, or from a slow crossing or a value; the allowance is (total − static) /
+  static. Drift: the level of every 40 s, then the quiet samples within 10 s. Damping: band-pass run backwards in time, line
+  through the logarithm of the peaks above 3 times the noise, given for 5 cycles or more with r² ≥ 0.9. Codes: SNI 1725:2016,
+  AASHTO. `CROSSING.kit` has what the Fatigue window shares. Tests: `test/crossing.test.js`, against simulated crossings.
+- **Fatigue** (`js/fatigue.js`, math in `js/fatiguemath.js`; Signal tools, Control Window): operation `fatigue` (display,
+  many parents): strain × E or stress, rainflow counting (ASTM E1049-85, 5.4.4, swings under 2 % of the largest left out),
+  Palmgren-Miner damage and life by EN 1993-1-9 (slopes 3 and 5, cut-off, γMf) or AASHTO LRFD (slope 3, threshold). Tests:
+  `test/fatigue.test.js`, with the example of the ASTM standard and points of both codes. Both windows give a part of the
+  report (`js/report.js`).
 - **Noise analysis** (`js/noise.js`, math in `js/noisemath.js`; Signal tools, Control Window): operation `noise` (display,
   many parents) and `denoise` (a linked, cleaned signal). Spikes: distance from the moving median (2·L + 1 samples, L = 3)
   and from the line between the good samples beside the run, each over 6 robust σ (90th percentile / 1.645 and
